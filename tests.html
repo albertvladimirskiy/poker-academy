@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Poker Academy tests</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}li{margin:.2rem 0}.ok{color:#1a7f3c}.no{color:#c22;white-space:pre-wrap}</style></head>
+<body><h1>Poker Academy tests</h1><p id="sum">Running. The two big counts and the 100,000-hand simulations take a while. Your saved progress is not touched.</p><ol id="out"></ol>
+<script>globalThis.PA_NO_STORAGE = true;</script>
+<script src="js/engine.js"></script><script src="js/charts.js"></script><script src="js/store.js"></script><script src="js/drills.js"></script><script src="js/lessons.js"></script><script src="js/game.js"></script><script src="js/bots.js"></script><script src="js/coach.js"></script>
+<script src="tests/suite.js"></script><script src="tests/engine.test.js"></script><script src="tests/game.test.js"></script><script src="tests/learn.test.js"></script>
+<script>
+(async () => {
+  let fail = 0; const T = PATests.groups;
+  for (const g of T) {
+    const li = document.createElement('li'); li.textContent = g.name + ' …'; out.append(li); await new Promise(r => setTimeout(r, 20)); const t = performance.now();
+    try { g.fn(); li.textContent = `pass: ${g.name} (${Math.round(performance.now() - t)} ms)`; li.className = 'ok'; } catch (e) { fail++; li.textContent = `FAIL: ${g.name}: ${e.message}`; li.className = 'no'; }
+  }
+  sum.textContent = `${T.length - fail} of ${T.length} groups passed.`; document.title = (fail ? 'FAIL' : 'pass') + ' tests'; globalThis.testsDone = { total: T.length, fail };
+})();
+</script></body></html>

@@ -20,6 +20,7 @@
     for (const k in Ch.sets.vsOpen) eq(Ch.actions('vsOpen', k, 'AA'), ['raise'], k); for (const k in Ch.open) eq(Ch.actions('open', k, '72o'), ['fold']);
   });
   group('Quiz answers match hand-worked values', () => {
+    eq([Z.bb(-1e-15), Z.bb(-0.04), Z.bb(-2.5), Z.bb(3)], ['0bb', '0bb', '−2.5bb', '3bb']);
     const a = s => { const q = Z.build(s); return q.type === 'number' ? q.answer : q.accept; };
     near(a({ g: 'need', P: 10, B: 5 }), 25, 1e-9); near(a({ g: 'evcall', P: 20, B: 10, eq: 40 }), 6, 1e-9, '0.4 x 30 - 0.6 x 10'); near(a({ g: 'bluffneed', P: 20, B: 10 }), 100 / 3, 1e-9);
     near(a({ g: 'evbluff', P: 20, B: 10, f: 50 }), 5, 1e-9); eq(a({ g: 'outs', h: '9h8h', b: '7h6hKs' }), 15); eq(a({ g: 'outsvs', h: 'AsKd', v: 'QhQc', b: '9h7c2d' }), 6);
@@ -67,9 +68,9 @@
   });
   group('Coach: preflop decisions follow the charts', () => {
     const A = PA.coach, st = ['tight', 'tight', 'tight', 'balanced', 'tight', 'tight'], an = (h, acts, o) => A.analyze(mk(h, 'KsQh9d5c4s', acts, st, o));
-    let a = an('7h2d', [], { hero: 3 }); eq([a.kind, a.topic, a.status, a.best], ['chart', 'open', 'clear', 'fold']); eq(A.grade(a, R(5)).ok, false); eq(A.grade(a, F).ok, true);
+    let a = an('7h2d', [], { hero: 3 }); eq([a.kind, a.topic, a.status, a.best], ['chart', 'open', 'clear', 'fold']); eq(A.grade(a, R(5)).ok, false); eq(A.grade(a, F).ok, true); assert(a.facts.join(' ').includes('62.5%'), 'risk 2.5bb to win 1.5bb'); eq(a.ranges.length, 0, 'nobody has acted yet');
     a = an('9h8h', [], { hero: 3 }); eq([a.status, A.grade(a, F).ok, A.grade(a, R(5)).ok, A.grade(a, L).ok], ['mixed', null, null, false]);
-    a = an('AhAd', [R(5), F, F], { hero: 0 }); eq([a.topic, a.best, A.grade(a, R(15)).ok, A.grade(a, F).ok], ['vsraise', 'raise', true, false]);
+    a = an('AhAd', [R(5), F, F], { hero: 0 }); eq([a.topic, a.best, A.grade(a, R(15)).ok, A.grade(a, F).ok], ['vsraise', 'raise', true, false]); eq(a.ranges.map(x => x.pos), ['UTG'], 'only the raiser has shown interest');
     a = an('AhAd', [R(5), R(15), F, F, F, F], { hero: 3 }); eq([a.topic, a.chart.key, a.best], ['vs3bet', 'UTG_oop', 'raise']);
     a = an('KhTd', [L], { hero: 4 }); eq(a.status, 'opinion'); // a limper: outside the charts
     a = an('AhAd', [F, F, F, F], { hero: 1 }); eq([a.best, A.grade(a, L).ok, A.grade(a, F).ok], ['raise', null, false], 'small blind limp is not marked wrong');

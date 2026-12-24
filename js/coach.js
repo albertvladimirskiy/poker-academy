@@ -2,8 +2,10 @@
 // against them, and the EV of each option under stated assumptions. Grade and explanation come from one result object.
 PA.def('coach', function (PA) {
   const E = PA.engine, O = E.odds, B = PA.bots, Z = PA.quiz, { pct, n1 } = Z, bb = chips => Z.bb(chips / 2);
+  // Multiply the odds of folding: 15% becomes 22% or 10%, 50% becomes 62% or 38%.
+  const shift = (f, k) => f * k / (1 - f + f * k);
   const SCEN = [ // reasonable changes to the assumptions; if one flips the answer the spot is "opinion"
-    { name: 'as assumed' }, { name: 'they fold less often', fold: f => f * 0.7 }, { name: 'they fold more often', fold: f => 1 - (1 - f) * 0.7 },
+    { name: 'as assumed' }, { name: 'they fold less often', fold: f => shift(f, 1 / 1.6) }, { name: 'they fold more often', fold: f => shift(f, 1.6) },
     { name: 'they have fewer weak hands', weak: 0.5 }, { name: 'they have more weak hands', weak: 1.6 }, { name: 'you win less than your share later', real: 0.85 }, { name: 'you win more than your share later', real: 1.1 }];
   const PREMIUM = 'TT+, AQs+, AKo';
 
@@ -30,7 +32,7 @@ PA.def('coach', function (PA) {
     if (L.canFold) out.push({ id: 'fold', type: 'fold', add: 0, label: 'Fold' });
     out.push(L.canCheck ? { id: 'check', type: 'check', add: 0, label: 'Check' } : { id: 'call', type: 'call', add: L.call, label: `Call ${bb(L.call)}` });
     if (L.canRaise) {
-      const want = g.level === 0 ? [1 / 3, 2 / 3, 1].map(f => Math.round(g.pot * f)) : [g.street ? g.level * 3 : Math.max(g.level * 3, 6)];
+      const want = g.level === 0 ? [1 / 3, 2 / 3, 1].map(f => Math.round(g.pot * f)) : [g.street || g.raises ? g.level * 3 : g.pos(g.toAct) === 'SB' ? 6 : 5];
       if (L.maxTo <= (g.pot + L.call) * 1.5) want.push(L.maxTo);
       if (extraTo) want.push(extraTo);
       const word = g.level === 0 ? 'Bet' : 'Raise to';
@@ -177,12 +179,16 @@ PA.def('coach', function (PA) {
     const contest = g.total.reduce((s, t, i) => s + (i === hero ? 0 : Math.min(t, g.total[hero] + L.call)), 0) + g.total[hero]; // pot hero can actually win
     const need = L.call ? O.need(contest, L.call) : 0, name = j => `${g.pos(j)} (${B.STYLES[saved.styles[j]].name.toLowerCase()})`;
     const chart = g.street === 0 && !(closing && L.call) ? preflopChart(saved, tr) : null;
-    const m = model(saved, tr, opts, chart ? 6000 : 12000), eqText = `${pct(m.eq)}${m.exact ? '' : ` ± ${n1(m.err * 100)}`}`;
-    const ranges = foes.map(j => ({ seat: j, pos: g.pos(j), style: saved.styles[j], styleName: B.STYLES[saved.styles[j]].name, about: B.STYLES[saved.styles[j]].about, unknown: !!W[j].lost, ...describeRange(g, W[j]) }));
+    // Before the flop, compare only with players who have already put chips in by choice.
+    const inPot = g.street ? foes : foes.filter(j => g.acted[j] !== null || (g.bb === j && g.raises === 0 && L.call === 0));
+    const m = !chart ? model(saved, tr, opts) : inPot.length ? { ...E.equityMC(g.hole[hero], inPot.map(j => W[j]), [], 8000, E.rng(saved.deck[0] * 53 + saved.deck[1])), exact: false } : { eq: null, err: 0, exact: false }, eqText = m.eq === null ? '' : `${pct(m.eq)}${m.exact ? '' : ` ± ${n1(m.err * 100)}`}`;
+    const ranges = inPot.map(j => ({ seat: j, pos: g.pos(j), style: saved.styles[j], styleName: B.STYLES[saved.styles[j]].name, about: B.STYLES[saved.styles[j]].about, unknown: !!W[j].lost, ...describeRange(g, W[j]) }));
     const how = m.exact ? g.street === 3 ? 'exact, counted over their whole range' : 'exact, counted over their whole range and every remaining card' : 'simulated, 95% margin shown';
     const facts = [], advice = [], assume = [];
-    if (L.call) facts.push(`You pay ${bb(L.call)} to win ${bb(contest)}. You need ${n1(L.call / 2)} ÷ ${n1((contest + L.call) / 2)} = ${pct(need)} equity to call.`);
-    facts.push(`Your equity against ${foes.length > 1 ? `these ${foes.length} assumed ranges` : 'the assumed range'}: ${eqText} (${how}).`);
+    const opening = chart && g.raises === 0 && L.call > 0;
+    if (L.call && !opening) facts.push(`You pay ${bb(L.call)} to win ${bb(contest)}. You need ${n1(L.call / 2)} ÷ ${n1((contest + L.call) / 2)} = ${pct(need)} equity to call.`);
+    if (opening && L.canRaise) { const to = opts.find(o => o.type === 'raise'), risk = to.add; facts.push(`Raising to ${bb(to.to)} risks ${bb(risk)} to win ${bb(pot)}. If you never won after a call, everyone would have to fold ${pct(O.bluffNeed(pot, risk))} of the time.`); }
+    if (inPot.length && !opening) facts.push(`Your equity against ${inPot.length > 1 ? `these ${inPot.length} assumed ranges` : 'the assumed range'}: ${eqText} (${how}).`);
     const base = { street: g.street, pos: g.pos(hero), pot, call: L.call, need, eq: m.eq, eqErr: m.err, exact: m.exact, closing, ranges, foes: foes.length, facts, advice, assume };
 
     if (chart) {
@@ -193,14 +199,14 @@ PA.def('coach', function (PA) {
       } else if (g.pos(hero) === 'SB' && g.raises === 0) accept = [...new Set([...accept, 'call'])]; // completing the small blind is a real strategy this course skips
       const status = !chart.exact ? 'opinion' : A.length > 1 ? 'mixed' : 'clear', word = { raise: g.raises === 0 ? 'raise' : g.raises === 1 ? '3-bet' : '4-bet', call: g.raises === 0 ? 'limp' : 'call', fold: 'fold', check: 'check' };
       const best = accept.includes(A[0]) ? A[0] : accept[0], says = A.map(a => word[a]).join(' or ');
-      if (L.call) facts.push('Preflop equity is only a guide: position and later betting change what a hand is worth.');
       advice.push(chart.kind ? `The simplified chart (${chart.key.replace(/_/g, ' ')}) says ${says} with ${chart.cls}.` : `Rule of thumb with ${chart.cls}: ${says}.`);
       if (chart.note) advice.push(chart.note);
+      if (L.call && !opening) advice.push('Preflop equity is only a guide: position and later betting change what a hand is worth.');
       if (g.pos(hero) === 'SB' && g.raises === 0) advice.push('Limping from the small blind is a real option that this course leaves out, so it is not marked wrong.');
       assume.push('Charts assume 100bb stacks and average opponents. They are simplified, not solver output.');
       const topic = g.raises === 0 ? 'open' : g.raises === 1 ? 'vsraise' : 'vs3bet';
       return { ...base, kind: 'chart', topic, status, best, accept, chart, options: opts.map(o => ({ ...o, ok: accept.includes(o.type) })), word,
-        hint: L.call ? `Price: ${pct(need)} equity needed. ${foes.length > 1 ? 'Several players are still in.' : `${name(foes[0])}: ${ranges[0].about}`} Where will you sit after the flop?` : 'Think about your seat and how many players are left to act.' };
+        hint: L.call && !opening ? `Price: ${pct(need)} equity needed. ${ranges.length !== 1 ? 'Several players are in.' : `${name(ranges[0].seat)}: ${ranges[0].about}`} Where will you sit after the flop?` : 'Think about your seat and how many players are left to act.' };
     }
 
     // Model spots: an option is wrong only if it trails the best one by more than `tol` in every scenario.

@@ -1,0 +1,22 @@
+# Decisions
+
+- **No starting version.** `poker-academy.html` was not in the folder, so everything is new.
+- **Files.** Plain classic scripts. `js/engine.js` (cards, odds, equity, ranges), `charts.js` (all preflop advice), `store.js` (progress), `drills.js` (question generators), `lessons.js`, `game.js` (table rules), `bots.js`, `coach.js`, `app.js` (screens).
+- **Worker.** `PA.def` keeps the source of each module, and `app.js` builds a Blob worker from it. If a browser refuses the worker, the same code runs on the page.
+- **Build order.** Postflop drills need the table rules, bot ranges and coach model, so that logic was written before the drill screens. The screens followed the requested order.
+- **Chips** are whole numbers: 1 chip = 0.5bb. No fractions, no rounding errors. An odd chip in a split goes to the first winner left of the button.
+- **Stacks.** You all start at 100bb. Between hands anyone below 100bb is topped up, and anyone above 200bb goes back to 100bb. Unequal stacks make real side pots possible. There is no rake.
+- **No folding when checking is free.**
+- **Range notation.** `ATs+` raises the kicker and keeps the ace. So `76s+` is only 76s. For connectors use `87s-54s`.
+- **Charts** are written by hand for teaching. They are not solver output. Hands near an edge are marked as close, and two actions are accepted.
+- **Small blind.** The course teaches raise or fold. Limping is never marked wrong, because it is a real strategy.
+- **Bots** follow published recipes: ranges, plus chances by hand strength. Their bet size never depends on their cards. They see only their own cards and public actions (tested).
+- **Opponent ranges** use Bayes' rule on those same recipes. The coach knows a bot's style, never its cards. Real people are less predictable than this.
+- **Postflop EV** looks at one street: bet, then fold, call or one raise, then showdown. It does not model later betting. This tends to favour betting, and the app says so.
+- **When is a spot "opinion"?** The EV is recomputed with folding odds × 1.6 and ÷ 1.6, with weak hands × 0.5 and × 1.6, and, if more betting could follow, with your share × 0.85 and × 1.1. An action is wrong only if it trails the best by more than a margin in every case. Margins: 2% of the pot if the action ends the betting, 8% on the turn and river, 12% on the flop, plus simulation error.
+- **Exact or simulated.** Hand against hand is always exact. Against one range it is exact from the flop on. Preflop ranges and multiway pots are simulated, with the margin shown.
+- **Mastery check:** five questions, four right to pass. No close spots are used. You can take a check without reading the lesson.
+- **Drills and table are never locked.** Only lessons unlock in order.
+- **Reviews:** 10 minutes, then 1, 3, 7 and 16 days. A miss starts over.
+- **Imported files are not trusted.** Every field is checked and rebuilt.
+- **Four-colour deck** always on, so flushes are easy to see.

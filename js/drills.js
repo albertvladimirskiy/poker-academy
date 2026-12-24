@@ -6,7 +6,7 @@ PA.def('quiz', function (PA) {
     odds: 'Pot odds and calling', ev: 'Expected value', outs: 'Outs', implied: 'Implied odds', ranges: 'Ranges and combos', bayes: 'Bayes updating',
     cbet: 'C-betting', value: 'Value betting', bluff: 'Bluffing', multiway: 'Multiway pots', bankroll: 'Bankroll and variance' };
   const pick = (a, r) => a[Math.floor(r() * a.length)], int = (a, b, r) => a + Math.floor(r() * (b - a + 1));
-  const n1 = x => String(+x.toFixed(1)), pct = x => (x * 100).toFixed(1) + '%', bb = x => (x < 0 ? '−' : '') + n1(Math.abs(x)) + 'bb';
+  const n1 = x => String(+x.toFixed(1) + 0), pct = x => (x * 100).toFixed(1) + '%', bb = x => (x < 0 && n1(-x) !== '0' ? '−' : '') + n1(Math.abs(x)) + 'bb';
   const deal = (n, r) => { const d = E.deck(); for (let i = 0; i < n; i++) { const j = i + Math.floor(r() * (52 - i)); [d[i], d[j]] = [d[j], d[i]]; } return d.slice(0, n); };
   const S = E.strs, C = E.cards;
   const list = cs => cs.map(c => E.RANKS[c >> 2] + E.SYM[c & 3]).join(' ');
