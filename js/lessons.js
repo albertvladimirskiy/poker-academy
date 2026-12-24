@@ -69,6 +69,20 @@ PA.def('lessons', function (PA) {
     Q('o3', 'You hold a pocket pair. Roughly how often do you flop a set or better?', ['About 1 in 8', 'About 1 in 3', 'About 1 in 20', 'About 1 in 2'], `The chance of at least one of your two cards arriving in three is 1 − (48×47×46)/(50×49×48) = ${pct(1 - 48 * 47 * 46 / (50 * 49 * 48))}.`, F),
     Q('o4', 'Which seat should open the fewest hands?', ['UTG', 'Cutoff', 'Button', 'Hijack'], 'UTG has five players left to act, so it plays the tightest range.')]);
 
+  lesson('limp', 'When someone limps', `
+    <p>A <b>limp</b> is calling 1bb before the flop when nobody has raised. In casual games it happens all the time. Many limpers have weak or medium hands they do not want to fold.</p>
+    <ul><li><b>Raise your good hands.</b> A normal size is 2.5bb plus 1bb for each limper. You want to play against the weak hand alone, with position.</li>
+    <li><b>Do not limp along with weak hands.</b> "It is only 1bb" adds up, and weak hands make second-best pairs.</li>
+    <li><b>Calling behind</b> is fine with hands that like many players: small pairs and suited connectors, on or near the button.</li>
+    <li>In the big blind you may check for free, and raise your strong hands.</li></ul>
+    <p>Do not open with a limp yourself. A raise can win the blinds at once. A limp cannot.</p>`,
+  () => { const w = x => E.weights(E.live(E.parseRange(x), [])), loose = '22-99, A2s-A9s, K2s+, Q5s+, J7s+, T7s+, 96s+, 86s+, 75s+, A2o-A9o, K8o+, Q9o+, J9o+, T9o', q = E.equityMC(E.cards('AcQd'), [w(loose)], [], 20000, E.rng(8)); return `<p>Suppose a limper has a loose range: small pairs, any suited ace or king, and many offsuit high cards. ${c('AcQd')} has ${pct(q.eq)} equity against it before you count your position. That is why you raise instead of calling.</p>`; },
+  'limp', ['limp'], () => [
+    Q('lm1', 'Two players limp. You have A-Q offsuit on the button. What is a normal raise size?', ['About 4.5bb', 'About 2bb', 'About 15bb', '1bb'], '2.5bb plus 1bb for each limper.'),
+    Q('lm2', 'What is the main problem with joining in with J-4 offsuit for 1bb?', ['It mostly makes weak pairs that lose more money later', 'The rules do not allow it', 'It costs too much right away'], 'The first bb is small. The losses come after the flop.'),
+    Q('lm3', 'Three players limp and you hold 4-4 on the button. Which plan is reasonable?', ['Call and hope for a set', 'Raise to 50bb', 'Fold, because fours are never playable'], 'A small pair gets a good price to look for a third four.'),
+    Q('lm4', 'What can an opening raise do that an opening limp cannot?', ['Win the blinds at once', 'See a flop', 'Make a flush'], 'If everyone folds to a raise, you win. Nobody has to fold to a limp.', F)]);
+
   lesson('vsraise', 'Facing a raise', `
     <p>When someone raises before you, you have three options: fold, call or <b>3-bet</b> (re-raise).</p>
     <p>Start with <b>who raised</b>. A UTG raise shows a tight range, so you need a stronger hand than you would to open yourself. A button raise is much wider, so you can fight back more.</p>
@@ -154,6 +168,23 @@ PA.def('lessons', function (PA) {
     Q('g2', 'You hold one king. How many combos of KK can your opponent have?', ['3', '6', '1', '4'], 'Three kings remain: 3 × 2 ÷ 2 = 3 combos.', F),
     Q('g3', 'What is the most useful way to think about an opponent\'s hand?', ['As a set of possible hands with weights', 'As the one hand you fear most', 'As a random hand on every street'], 'Every action makes some hands more likely and others less likely.')]);
 
+  lesson('types', 'Player types', `
+    <p>The best play depends on who is across the table. Two questions sort most players: do they play <b>many</b> hands or few, and do they mostly <b>bet</b> or mostly call?</p>
+    <table><tr><th>Type</th><th>What you see</th><th>What to do</th></tr>
+    <tr><td><b>Loose-passive</b><br>plays a lot, calls a lot</td><td>Limps, calls with any pair, almost never raises</td><td>Bet good hands bigger and more often. Do not bluff. Believe their raises.</td></tr>
+    <tr><td><b>Tight</b><br>plays few hands</td><td>Folds a lot, raises only strong hands</td><td>Steal their blinds. Fold medium hands when they bet or raise.</td></tr>
+    <tr><td><b>Loose-aggressive</b><br>plays a lot, bets a lot</td><td>Many raises and bluffs</td><td>Call with medium hands more often. Let them bluff.</td></tr>
+    <tr><td><b>Tight-aggressive</b><br>picks good hands, plays them fast</td><td>Few hands, but bets them</td><td>Play solid hands in position and stay out of their way otherwise.</td></tr></table>
+    <p>You need to see several hands before you label somebody. Until then, play your normal game. Real people also change with their mood and results.</p>`,
+  () => `<p>The same river bet of half the pot, from two players. You hold a medium pair that beats only bluffs, and you need ${pct(O.need(3, 1))}.</p><ul><li>A tight player bluffs with 1 bet in 10. You win 10% of the time. Fold.</li><li>A loose-aggressive player bluffs with 4 bets in 10. You win 40% of the time. Call.</li></ul><p>Nothing changed but the player.</p>`,
+  'q:ty1', ['types'], () => [
+    Q('ty1', 'A player who has only called all night suddenly raises your river bet. What does it usually mean?', ['A very strong hand', 'A bluff', 'A weak pair', 'Nothing'], 'Passive players rarely raise without a big hand.'),
+    Q('ty2', 'Which change is best against a player who calls with any pair?', ['Bet good hands more often and bigger', 'Bluff more', 'Check your good hands'], 'They pay you with worse hands and do not fold to bluffs.'),
+    Q('ty3', 'The blinds fold almost everything. What do you do on the button?', ['Open more hands than usual', 'Open fewer hands', 'Limp more'], 'When both fold you win 1.5bb at once.'),
+    Q('ty4', 'A loose-aggressive player bets the river. You have a medium pair. Compared with a tight player making the same bet, you should…', ['Call more often', 'Call less often', 'Always raise'], 'Their betting range contains more bluffs, so your pair wins more often.'),
+    Q('ty5', 'You have seen a new player play one hand, a big bluff. What is the sensible conclusion?', ['Too little to go on yet', 'They always bluff', 'They will not bluff again'], 'One hand tells you very little. Watch for a pattern.'),
+    Q('ty6', 'You win 40% of the time when you call a half-pot bet. The price needs 25%. What is right?', ['Call', 'Fold'], '40% is more than 25%, so the call makes money.', F)]);
+
   lesson('bayes', 'Updating with Bayes', `
     <p>Each action is evidence. Bayes' rule tells you how to update a range:</p>
     <p class="formula">new weight = old combos × chance they would act this way with that hand</p>
@@ -205,6 +236,48 @@ PA.def('lessons', function (PA) {
     Q('f3', 'You reach the river in position with a medium pair and it is checked to you. Why is turning it into a bluff usually poor?', ['It can win at showdown by checking', 'Pairs cannot bluff', 'The bet would be too small'], 'Worse hands fold and better hands call. Checking keeps the value it has.'),
     Q('f4', 'You bluff the size of the pot. How often must they fold for you to break even with no equity?', ['50%', '33%', '67%', '25%'], 'Risk 1 to win 1: 1 ÷ 2 = 50%.', F)]);
 
+  lesson('turn', 'Playing the turn', `
+    <p>The turn is where many beginners bet by habit or give up by habit. You bet the flop, somebody called, and a new card arrived. Ask three things:</p>
+    <ul><li><b>What changed?</b> An ace or king usually helps the player who raised before the flop. A card that completes a straight or flush usually helps the caller.</li>
+    <li><b>What do they still have?</b> A flop call removed their worst hands. Expect pairs and draws.</li>
+    <li><b>What is my hand for?</b> Strong hands bet for value. Good draws can bet again as a semi-bluff. Medium hands often check.</li></ul>
+    <p>Turn bets are usually bigger than flop bets, about two thirds of the pot, because the hands left on both sides are stronger.</p>
+    <p>Giving up on the turn is not weak. With no pair, no draw and a player who likes to call, a second bet burns money.</p>`,
+  () => { const need = O.bluffNeed(3, 2); return `<p>The pot is 10.5bb. You bet 7bb with a flush draw. If you never won when called, you would need folds ${pct(7 / 17.5)} of the time.</p><p>But you hit your flush on the river with 9 of 46 cards, ${pct(9 / 46)}. That is why a draw can bet again where a hand with nothing should stop. (A plain two-thirds pot bluff needs ${pct(need)}.)</p>`; },
+  'turn', ['turn'], () => [
+    Q('tu1', 'You raised, bet the flop and got called. Which turn card usually helps you, the raiser, the most?', ['An ace', 'A card that completes a flush', 'A small card that pairs the board'], 'The raiser has more ace-high hands than the caller.'),
+    Q('tu2', 'You bet the flop with nothing. A player who calls a lot called. The turn gives you nothing. What now?', ['Check and give up', 'Bet bigger', 'Always bet again'], 'No draw and no folds means a second bluff loses money.'),
+    Q('tu3', 'Why is a flush draw a better second bluff than a hand with no draw?', ['It can still win when called', 'It is called less often', 'It costs less'], 'You have two ways to win: a fold now, or a flush on the river.', F),
+    Q('tu4', 'You have 9 outs on the turn. About how often do you hit on the river?', ['20%', '36%', '9%', '50%'], '9 ÷ 46 = 19.6%.', F)]);
+
+  lesson('catch', 'Bluff-catching and folding one pair', `
+    <p>A <b>bluff-catcher</b> is a hand that beats bluffs but loses to the hands that bet for value. Most one-pair hands become bluff-catchers when the bets get big.</p>
+    <p>Then the strength of your pair matters less than two other things:</p>
+    <ul><li><b>The price.</b> A bet of the whole pot needs 33%. A half-pot bet needs 25%.</li>
+    <li><b>How often this player bluffs.</b> Name the hands they missed with. If you cannot name any, fold.</li></ul>
+    <p>Raises on the turn and river deserve extra respect. In small games, one pair is usually beaten when a quiet player raises late in the hand.</p>
+    <p>A good fold is worth as much as a good bet. Paying off "just to see it" is the most expensive habit most beginners have.</p>`,
+  () => `<p>The river pot is 20bb and they bet 20bb. You need ${pct(O.need(40, 20))}.</p><p>You can name 12 combos that beat you and 3 missed draws that would bluff. You win 3 of 15 times, ${pct(3 / 15)}. Fold.</p><p>Against someone who bluffs with 9 combos, you win 9 of 21, ${pct(9 / 21)}. Call with the same hand.</p>`,
+  'catch', ['catch'], () => [
+    Q('ca1', 'What is a bluff-catcher?', ['A hand that beats bluffs but not value bets', 'A hand that is always best', 'A bet that stops bluffs'], 'It wins only when they are bluffing.', F),
+    Q('ca2', 'They bet the pot on the river. You think they bluff one time in five. You hold a bluff-catcher. What now?', ['Fold: 20% is less than 33%', 'Call: one time in five is enough', 'Raise'], 'A pot-size bet needs 33.3%. You win 20%.', F),
+    Q('ca3', 'You cannot name a single bluff this player could have. What does that tell you?', ['A bluff-catcher should fold', 'They must be bluffing', 'You should raise'], 'If there are no bluffs, a hand that beats only bluffs never wins.'),
+    Q('ca4', 'Which hand is the better bluff-catch on K-9-5-3-2 with no flush?', ['They are close: both beat only bluffs', 'K-J is far better than K-10', 'K-10 is far better than K-J'], 'Against a range of two pair and better plus bluffs, the kicker hardly matters.')]);
+
+  lesson('spr', 'Stack-to-pot ratio', `
+    <p>The <b>stack-to-pot ratio</b> is the smaller stack left, divided by the pot on the flop. It tells you how big a hand you need to play for everything.</p>
+    <table><tr><th>Ratio</th><th>Usual situation</th><th>Rough plan</th></tr>
+    <tr><td>Below 4</td><td>Pots that were re-raised before the flop</td><td>Top pair with a good kicker or an overpair is often enough to get all in.</td></tr>
+    <tr><td>4 to 10</td><td>Raised pots with shorter stacks</td><td>Bet strong pairs for value, and slow down when raised.</td></tr>
+    <tr><td>Above 10</td><td>Normal raised pots at 100bb</td><td>One pair wants a small pot. Play big pots with two pair or better.</td></tr></table>
+    <p>It also explains set-mining: calling a raise with a small pair is good when a lot of money is behind, because you flop a set only about one time in eight and need to be paid when you do.</p>`,
+  () => `<p><b>Normal raise.</b> You open to 2.5bb and the big blind calls. The pot is 5.5bb and 97.5bb is left: 97.5 ÷ 5.5 = ${n1(97.5 / 5.5)}. One pair should not play for everything.</p><p><b>Re-raised pot.</b> A 7.5bb re-raise is called. The pot is 16.5bb and 92.5bb is left: ${n1(92.5 / 16.5)}. An overpair can play a big pot much more comfortably.</p>`,
+  'spr', ['spr'], () => [
+    Q('sp1', 'The pot is 20bb and both players have 40bb left. What is the ratio?', ['2', '0.5', '3', '20'], '40 ÷ 20 = 2.', F),
+    Q('sp2', 'You have 200bb, your opponent 30bb. The pot is 10bb. What is the ratio?', ['3', '20', '23'], 'The smaller stack counts: 30 ÷ 10 = 3.', F),
+    Q('sp3', 'The ratio is 15 and you have one pair, top pair. A tight player raises your turn bet. What fits best?', ['Slow down: one pair should not play for 100bb', 'Move all in', 'It does not matter'], 'At a high ratio a tight player who puts in all the money rarely has less than two pair.'),
+    Q('sp4', 'When is calling a raise with 4-4 best?', ['When a lot of money is left behind', 'When both stacks are nearly gone', 'When you have already lost a buy-in'], 'You hit a set about one time in eight, so you need to win a big pot when you do.')]);
+
   lesson('multiway', 'Multiway pots', `
     <p>With three or more players, everything tightens.</p>
     <ul><li><b>Equity falls.</b> You must beat everyone, not just one player.</li>
@@ -230,6 +303,18 @@ PA.def('lessons', function (PA) {
     Q('k3', 'You lost 5 buy-ins this week over 2,000 hands. What is the best first reaction?', ['Review the key hands for decision errors', 'Move up to win it back', 'Assume you are a losing player'], 'A 5 buy-in loss over 2,000 hands is within normal luck. Check decisions rather than results.'),
     Q('k4', 'You have $1,000 for poker and follow a 40 buy-in rule. What is the largest 100bb buy-in that fits?', ['$25', '$100', '$40', '$10'], '$1,000 ÷ 40 = $25.', F)]);
 
+  // The one idea to take from each lesson, shown above the hand you play.
+  const KEY = {
+    rules: 'You play the best five cards out of seven. The other two do not count.', betting: 'A raise must add at least as much as the last raise did, and you can win from each player only what you put in yourself.',
+    position: 'Acting last means you see what everyone does before you decide.', open: 'The closer you are to the button, the more hands you can raise.',
+    limp: 'When someone just calls 1bb, raise your good hands and fold your weak ones.', vsraise: 'Someone who raises has a strong range. You need a better hand to continue than to open.',
+    vs3bet: 'Most hands you open should fold to a re-raise. Look at who is doing it.', odds: 'Your call ÷ the final pot = how often you must win.', ev: 'Judge the decision by its average result, not by the card that fell.',
+    outs: 'Count each helpful card once.', implied: 'A draw that is too expensive now can still be right if enough money is left to win.', ranges: 'Think of all the hands they can have, then remove the cards you can see.',
+    types: 'The same bet means different things from different players.', bayes: 'Start with what they had before, then weigh it by how often each hand would do this.',
+    cbet: 'Raising before the flop lets you bet often against one player. It does not force you to.', value: 'Bet when worse hands will call.', bluff: 'A bluff needs folds. Count how many, and ask whether this player gives them.',
+    turn: 'After a call, ask what the new card changed before you bet again.', catch: 'With one pair against a big bet, the question is how often they bluff, not how pretty your pair is.',
+    spr: 'Smaller stack ÷ pot. The lower it is, the less you need to play for everything.', multiway: 'More players means stronger hands. Bluff less and believe bets more.', bankroll: 'Good decisions still lose often. Keep enough money aside for that.'
+  };
   const byId = id => list.find(l => l.id === id);
   // Five questions: a mix of written ones and generated ones. Four of five (80%) passes.
   const CHECK = 5, PASS = 0.8;
@@ -240,7 +325,8 @@ PA.def('lessons', function (PA) {
     return E.shuffle(out, r);
   }
   const practice = (id, r = Math.random) => { const p = byId(id).practice; return p.startsWith('q:') ? { g: 's', id: p.slice(2), o: Math.floor(r() * 1e6) } : PA.quiz.make(p, r); };
-  const unlocked = (id, st) => { const i = list.findIndex(l => l.id === id); return i === 0 || !!(st.lessons[list[i - 1].id] || {}).passed; };
+  // Open once the lesson before it is passed, or anything later is (you can test out of lessons you already know).
+  const unlocked = (id, st) => { const i = list.findIndex(l => l.id === id); return i === 0 || list.slice(Math.max(0, i - 1)).some(l => (st.lessons[l.id] || {}).passed); };
   const next = st => list.find(l => !(st.lessons[l.id] || {}).passed);
-  return { list, questions, byId, check, practice, unlocked, next, CHECK, PASS };
+  return { list, questions, KEY, byId, check, practice, unlocked, next, CHECK, PASS };
 });

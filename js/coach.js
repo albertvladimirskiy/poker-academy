@@ -34,7 +34,7 @@ PA.def('coach', function (PA) {
     if (L.canFold) out.push({ id: 'fold', type: 'fold', add: 0, label: 'Fold' });
     out.push(L.canCheck ? { id: 'check', type: 'check', add: 0, label: 'Check' } : { id: 'call', type: 'call', add: L.call, label: `Call ${bb(L.call)}` });
     if (L.canRaise) {
-      const want = g.level === 0 ? [1 / 3, 2 / 3, 1].map(f => Math.round(g.pot * f)) : [g.street || g.raises ? g.level * 3 : g.pos(g.toAct) === 'SB' ? 6 : 5];
+      const want = g.level === 0 ? [1 / 3, 2 / 3, 1].map(f => Math.round(g.pot * f)) : [g.street || g.raises ? g.level * 3 : (g.pos(g.toAct) === 'SB' ? 6 : 5) + 2 * g.alive().filter(i => i !== g.toAct && g.acted[i] !== null).length];
       if (L.maxTo <= (g.pot + L.call) * 1.5) want.push(L.maxTo);
       if (extraTo) want.push(extraTo);
       const word = g.level === 0 ? 'Bet' : 'Raise to';
@@ -105,7 +105,7 @@ PA.def('coach', function (PA) {
       });
       return { eq: eq0 / w0, err: 0, exact: true, ev, info, errs: opts.map(() => 0) };
     }
-    const rnd = E.rng(saved.deck.slice(0, 12).reduce((a, c) => Math.imul(a, 53) + c | 0, saved.actions.length)), pick = foes.map(j => E.sampler(W[j]));
+    const rnd = E.rng([...g.hole[saved.hero], ...g.board].reduce((a, c) => Math.imul(a, 53) + c | 0, saved.actions.length)), pick = foes.map(j => E.sampler(W[j]));
     const base = new Uint8Array(52); [...hole, ...g.board].forEach(c => base[c] = 1);
     let eq = 0, eqSq = 0, done = 0, tries = 0; const giveUp = opts.map(() => SCEN.map(() => 0)), goOn = opts.map(() => SCEN.map(() => 0)), wt = SCEN.map(() => 0), sq = opts.map(() => 0), N = g.n, score = Array(N).fill(0), combo = Array(N).fill(0), u = Array(N).fill(0);
     while (done < n) {
@@ -187,7 +187,7 @@ PA.def('coach', function (PA) {
     // Before the flop, compare only with players who have already put chips in by choice.
     const inPot = g.street ? foes : foes.filter(j => g.acted[j] !== null || (g.bb === j && g.raises === 0 && L.call === 0));
     const safe = f => { try { return f(); } catch { widen(tr, hero); return f(); } };
-    const m = !chart ? safe(() => model(saved, tr, opts)) : inPot.length ? { ...safe(() => E.equityMC(g.hole[hero], inPot.map(j => W[j]), [], 8000, E.rng(saved.deck[0] * 53 + saved.deck[1]))), exact: false } : { eq: null, err: 0, exact: false }, eqText = m.eq === null ? '' : `${pct(m.eq)}${m.exact ? '' : ` ± ${n1(m.err * 100)}`}`;
+    const m = !chart ? safe(() => model(saved, tr, opts)) : inPot.length ? { ...safe(() => E.equityMC(g.hole[hero], inPot.map(j => W[j]), [], 8000, E.rng(g.hole[hero][0] * 53 + g.hole[hero][1]))), exact: false } : { eq: null, err: 0, exact: false }, eqText = m.eq === null ? '' : `${pct(m.eq)}${m.exact ? '' : ` ± ${n1(m.err * 100)}`}`;
     const ranges = inPot.map(j => ({ seat: j, pos: g.pos(j), style: saved.styles[j], styleName: B.STYLES[saved.styles[j]].name, about: B.STYLES[saved.styles[j]].about, unknown: !!W[j].lost, ...describeRange(g, W[j]) }));
     const how = m.exact ? g.street === 3 ? 'exact, counted over their whole range' : 'exact, counted over their whole range and every remaining card' : 'simulated, 95% margin shown';
     const facts = [], advice = [], assume = [];
@@ -248,7 +248,7 @@ PA.def('coach', function (PA) {
     // A bet that is worse than simply checking, calling or folding under every assumption is a mistake, not a matter of size.
     rows.forEach((r, x) => r.bad = r.type === 'raise' && !r.ok && use.every(y => m.ev[x][y] < Math.max(...opts.map((o, q) => o.type === 'raise' ? -1e9 : m.ev[q][y])) - tol));
     // Sizes are judged loosely, because one street of modelling likes big bets too much. A small flop bet is never called costly.
-    if (rows.some(r => r.type === 'raise' && r.ok)) rows.forEach((r, x) => { if (r.type === 'raise' && !r.bad && (near(r, x, 2) || (g.street === 1 && !g.level && r.to <= g.pot * 0.4))) r.ok = true; });
+    if (rows.some(r => r.type === 'raise' && r.ok)) rows.forEach((r, x) => { if (r.type === 'raise' && !r.bad && (near(r, x, 2) || (g.street === 1 && !g.level && r.to <= g.pot * 0.4) || (!g.level && r.to >= g.pot * 0.4 && r.to <= g.pot && r.ev > Math.max(...rows.map(q => q.type === 'raise' ? -1e9 : q.ev))))) r.ok = true; }); // so is any bet from 40% to 100% of the pot that beats not betting
     // A bet that usually loses when called lives on folds, which one street of modelling cannot judge well. Only a last-to-act river bluff
     // with nothing, against one player who can fold, is graded strictly.
     const tier = made ? made.tier : 0, small = !!made && (tier === 1 || tier === 2), passiveFoe = foes.length === 1 && saved.styles[foes[0]] === 'passive';
@@ -274,7 +274,7 @@ PA.def('coach', function (PA) {
     const topic = foes.length > 1 ? 'multiway' : L.call ? 'odds' : base.initiative && g.street === 1 ? 'cbet' : m.eq >= 0.5 ? 'value' : 'bluff';
     const plays = g.street === 3 && made.score === E.evaluate(g.board), pairLike = made && E.category(made.score) <= 2 && made.tier >= 1 && made.tier <= 4;
     const hand = g.street ? `You have ${E.describeA(made.score)}${plays ? ', all of it on the board' : pairLike ? ` (${E.TIER[made.tier]})` : ''}${made.draw ? `, with a ${E.DRAW[made.draw]}` : ''}.` : '';
-    return { ...base, kind: 'model', topic, hand, bluffy, status, best: bestRow.type, accept: types, options: rows, tol, evErr: Math.max(...m.errs), flips,
+    return { ...base, basis: base.basis === 'range' && bestRow.type === 'raise' ? 'model' : base.basis, kind: 'model', topic, hand, bluffy, status, best: bestRow.type, accept: types, options: rows, tol, evErr: Math.max(...m.errs), flips,
       hint: `${hand} ${L.call ? `You need ${pct(need)} to call. ${tier >= 3 ? 'Is this bet more likely to come from a worse hand or a better one?' : base.draw ? 'Count your outs and compare.' : 'Which hands that would bet like this do you beat?'}` : tier >= 3 ? 'Name three worse hands that would call a bet.' : tier ? 'If you bet, who calls: worse hands or better ones?' : base.draw ? 'A bet can win now, or later when you hit.' : 'You rarely win at showdown. How often would they fold?'} ${foes.length > 1 ? `You are up against ${foes.length} players, and every one of them can have something.` : `${ranges[0].pos} is ${ranges[0].styleName.toLowerCase()}. ${cap(ranges[0].about)}`}`.trim() };
   }
 
