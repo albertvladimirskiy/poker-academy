@@ -2,7 +2,7 @@
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), os = require('os');
 const js = f => path.join(__dirname, '..', 'js', f);
-for (const f of ['engine.js', 'charts.js', 'game.js', 'bots.js', 'drills.js', 'coach.js', 'lessons.js', 'store.js']) if (fs.existsSync(js(f))) require(js(f));
+for (const f of ['engine.js', 'charts.js', 'game.js', 'bots.js', 'drills.js', 'coach.js', 'lessons.js', 'store.js', 'sync.js']) if (fs.existsSync(js(f))) require(js(f));
 require('./suite.js');
 for (const f of ['engine', 'game', 'learn']) if (fs.existsSync(path.join(__dirname, f + '.test.js'))) require(`./${f}.test.js`);
 const T = globalThis.PATests, SPLIT = /133,784,560|100,000|random pairs|\[split\]/;
@@ -10,7 +10,7 @@ const KNOWN7 = [23294460, 58627800, 31433400, 6461620, 6180020, 4047644, 3473184
 if (!isMainThread) {
   T.part = workerData.part;
   const g = T.groups[workerData.i], t = Date.now();
-  try { parentPort.postMessage({ ok: true, out: g.fn(), ms: Date.now() - t }); } catch (e) { parentPort.postMessage({ ok: false, err: e.message + '\n' + e.stack, ms: Date.now() - t }); }
+  (async () => { try { parentPort.postMessage({ ok: true, out: await g.fn(), ms: Date.now() - t }); } catch (e) { parentPort.postMessage({ ok: false, err: e.message + '\n' + e.stack, ms: Date.now() - t }); } })();
 } else (async () => {
   const filter = process.argv[2] || '', cores = Math.max(1, Math.min(6, os.cpus().length - 2)), jobs = [];
   T.groups.forEach((g, i) => { if (!g.name.includes(filter)) return; const of = SPLIT.test(g.name) ? cores : 1; for (let p = 0; p < of; p++) jobs.push({ i, part: [p, of] }); });

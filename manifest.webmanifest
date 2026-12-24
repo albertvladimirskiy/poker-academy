@@ -1,0 +1,14 @@
+{
+  "name": "Poker Academy",
+  "short_name": "Poker Academy",
+  "description": "A No-Limit Hold'em study coach. Play money only.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101613",
+  "theme_color": "#1c6b54",
+  "icons": [
+    { "src": "icons/180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -23,3 +23,9 @@
 - **Bluffs.** If the best action is a bet or raise while you are behind on average, not bluffing is accepted too. The one exception is a last-to-act river bluff against one player.
 - **Preflop outside the charts** (limpers, extra callers, big raises): only folding a premium hand, or raising a hand that never raises, is marked wrong. A raise far above the normal size is "right idea, costly size".
 - **Close spots** never count as right or wrong in the leak report.
+- **Hosting.** GitHub Pages, from the `main` branch. Opening `index.html` from disk still works.
+- **Sync** is optional and uses one secret gist in the player's own GitHub account, because Pages cannot store data. The player makes a key that can only use gists and pastes it on each device.
+- **The key** stays in that browser's storage. It is never in the gist, an export or an address. Other Pages sites under the same `github.io` name share that storage, so host only code you trust there.
+- **Merging.** Results and hands are combined, the best lesson result is kept, and the latest answer to a review wins. Erase or import on a synced device replaces the shared copy. Settings stay on each device.
+- **Damaged synced file:** it is reported and never overwritten.
+- **Offline.** On the hosted version a service worker tries the network first and falls back to the saved copy.

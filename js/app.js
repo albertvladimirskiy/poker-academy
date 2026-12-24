@@ -12,7 +12,7 @@
   // ---------- worker built from the loaded modules (importScripts and fetch fail on file://) ----------
   const jobs = new Map(); let worker = null, jobId = 0;
   try {
-    const src = 'globalThis.PA={def(n,f){PA[n]=f(PA)}};\n' + PA.src.filter(([n]) => n !== 'store').map(([n, f]) => `PA.def(${JSON.stringify(n)},${f});`).join('\n') +
+    const src = 'globalThis.PA={def(n,f){PA[n]=f(PA)}};\n' + PA.src.filter(([n]) => n !== 'store' && n !== 'sync').map(([n, f]) => `PA.def(${JSON.stringify(n)},${f});`).join('\n') +
       '\nonmessage=e=>{const{id,fn,args}=e.data;try{const[m,f]=fn.split(".");postMessage({id,out:PA[m][f](...args)})}catch(x){postMessage({id,err:x.message})}};';
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); worker = new Worker(url);
     worker.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; jobs.delete(e.data.id); e.data.err ? j.no(new Error(e.data.err)) : j.yes(e.data.out); };
@@ -68,7 +68,7 @@
   function questionHTML(x, foot = '', focus = true) {
     const q = x.q, done = x.res, sp = q.spot ? walk(q.spot) : null, long = q.type === 'choice' && q.choices.some(c => c.label.length > 34);
     const form = q.type === 'number'
-      ? `<form data-form="answer" class="row"><label>Your answer <input type="text" inputmode="decimal" name="n" size="8" autocomplete="off" ${focus && !done ? 'data-auto' : ''} ${done ? 'disabled' : ''} value="${esc((done ? x.ans : x.draft) || '')}"></label> <span class="soft">${q.unit}</span>${done ? '' : '<button class="main">Check<kbd>Enter</kbd></button>'}</form>`
+      ? `<form data-form="answer" class="row"><label>Your answer <input type="text" inputmode="decimal" name="n" size="8" autocomplete="off" ${focus && !done ? 'data-auto' : ''} ${done ? 'disabled' : ''} value="${esc((done ? x.ans : x.draft) || '')}"></label> ${q.unit === 'bb' && !done ? '<button type="button" data-act="sign" aria-label="Change sign">±</button> ' : ''}<span class="soft">${q.unit}</span>${done ? '' : '<button class="main">Check<kbd>Enter</kbd></button>'}</form>`
       : `<div class="choices${long ? ' stack' : ''}">${q.choices.map((c, i) => `<button data-act="choose" data-v="${esc(c.id)}" ${done ? 'disabled' : ''} class="${done ? (q.accept.includes(c.id) ? 'yes' : c.id === x.ans ? (done.ok === null ? 'meh' : 'no') : '') : ''}">${esc(c.label)}<kbd>${i + 1}</kbd></button>`).join('')}</div>`;
     const shows = q.show.length ? `<div class="shows">${q.show.map(([t, cs]) => `<div><small>${esc(t)}</small>${cardsHTML(cs)}</div>`).join('')}</div>` : '';
     const body = `<h2>${esc(q.prompt)}</h2>${shows}${form}
@@ -192,7 +192,7 @@
     }
     function controls() {
       if (g.done) return `${resultHTML(h, g)}<div class="row"><button class="main" data-act="deal" data-auto>Next hand<kbd>N</kbd></button><button data-act="review">Replay this hand<kbd>P</kbd></button></div>`;
-      if (paused) return '<div class="row"><button class="main" data-act="go" data-auto>Continue<kbd>Enter</kbd></button><span class="soft">Read the coach, then continue.</span></div>';
+      if (paused) return `${verdict(fb.v.ok, fb.v.title)}<div class="row"><button class="main" data-act="go" data-auto>Continue<kbd>Enter</kbd></button><span class="soft">Read the coach, then continue.</span></div>`;
       if (g.toAct !== hero) return `<div class="row"><span class="soft">${g.folded[hero] ? 'You folded. Watching the rest.' : `${g.pos(g.toAct)} is thinking…`}</span>${g.folded[hero] ? '<button data-act="skip">Skip to the end<kbd>N</kbd></button>' : ''}</div>`;
       const l = g.legal(), w = g.level === 0 ? 'Bet' : 'Raise to';
       return `<div class="row">${l.canFold ? '<button data-act="fold">Fold<kbd>F</kbd></button>' : ''}<button data-act="call">${l.canCheck ? 'Check' : `Call ${bb(l.call)}`}<kbd>C</kbd></button>${l.canRaise ? `<button class="main" data-act="raise"><span id="rl">${w} ${bb(to)}</span><kbd>R</kbd></button>` : ''}<button class="quiet right" data-act="hint">Hint<kbd>H</kbd></button></div>
@@ -203,7 +203,7 @@
       let out = '';
       if (hint && g.toAct === hero && !paused) out += `<div class="hint"><b>Hint.</b> ${an ? esc(an.hint) : 'One moment…'}</div>`;
       if (fb) { const { r, v } = fb; out += `${verdict(v.ok, v.title)}<p><b>You chose:</b> ${esc(v.chosen)} (${PA.game.STREETS[r.street]}).${v.cost > 0.5 && v.ok !== true ? ` The model puts that ${bb(v.cost)} behind the best option.` : ''}</p>${sayAll(r)}${evTable(r)}${rangesHTML(r)}`; }
-      return out || '<p class="soft">Make a decision and the coach will explain it here, with the numbers. Press H for a hint first.</p>';
+      return out || '<p class="soft">Make a decision and the coach will explain it here, with the numbers. Use Hint first if you are unsure.</p>';
     }
     function show() {
       if (page !== 'table') return; // the coach may answer after you have left
@@ -252,17 +252,26 @@
   })();
 
   // ---------- progress ----------
+  const Y = PA.sync, NEWKEY = 'https://github.com/settings/tokens/new?scopes=gist&description=Poker%20Academy%20sync';
+  function syncHTML() {
+    const s = Y.status, when = s.last ? new Date(s.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '', phone = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+    const line = { busy: 'Syncing…', ok: `Up to date. Last synced at ${when}.`, offline: esc(s.note), error: esc(s.note), off: '' }[s.state];
+    if (Y.on && Y.joined) return `<div class="panel" id="sync"><h2>Sync between devices</h2><p aria-live="polite">${line}</p><div class="row"><button data-act="syncNow" ${s.state === 'busy' ? 'disabled' : ''}>Sync now</button><button class="quiet" data-act="syncOff">Disconnect this device</button></div></div>`;
+    return `<div class="panel" id="sync"><h2>Sync between devices</h2>${phone ? '<p class="hint"><b>On iPhone, first add this page to your Home Screen</b> (Share, then Add to Home Screen) and set up sync inside that app. The app and Safari keep separate progress.</p>' : ''}<p>Keep the same progress on your computer and phone. It is stored in a secret gist in your own GitHub account. Secret means unlisted: anyone who has its exact link could read it. It holds only poker progress.</p>
+      <ol><li><a href="${NEWKEY}" target="_blank" rel="noopener">Create a key on GitHub</a>. Leave only <b>gist</b> ticked and press Generate token.</li><li>Copy the key, paste it here and press Connect.</li><li>Do the same on your other device. Each one can have its own key.</li></ol>
+      <form data-form="sync" class="row"><label>GitHub key <input type="password" name="key" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><button class="main" ${s.state === 'busy' ? 'disabled' : ''}>${s.state === 'busy' ? 'Connecting…' : 'Connect'}</button></form><p aria-live="polite">${esc(s.note)}</p><p class="small soft">The key is stored only on this device. Treat it like a password and do not use this on a shared computer.</p></div>`;
+  }
   views.progress = (() => {
     const show = () => { const st = S.state, r = A.report(st), g = st.results.filter(x => x.ok !== null), ok = g.filter(x => x.ok).length, s = st.settings, rec = r.recommend && L.byId(r.recommend.id);
       paint(`<h1>Progress</h1><div class="panel"><h2>${rec ? 'Recommended next' : 'All lessons passed'}</h2>${rec ? `<p>${esc(r.recommend.why)}</p>${L.unlocked(rec.id, st) ? `<button class="main" data-act="lesson" data-v="${rec.id}">Lesson: ${rec.title}<kbd>Enter</kbd></button>` : `<p>The lesson for that is <b>${rec.title}</b>, which is still locked. Keep going on the path to reach it.</p><button class="main" data-act="lesson" data-v="${L.next(st).id}">Next on the path: ${L.next(st).title}<kbd>Enter</kbd></button>`} <button data-act="drill" data-v="${rec.id}">Drill this topic</button>` : '<p>Keep drilling and playing. The leak report below updates as you go.</p>'}</div>
         <div class="panel"><h2>Leak report</h2>${r.topics.length ? `<p>${ok} of ${g.length} graded decisions right. Close spots are counted separately and never as mistakes. Topics need 5 graded decisions before they are judged.</p><div class="scroll"><table><tr><th>Topic</th><th>Right</th><th></th><th>Graded</th><th>Close spots</th></tr>${r.topics.map(t => `<tr><td>${t.name}</td><td>${t.enough ? Math.round(t.rate * 100) + '%' : 'too few'}</td><td><div class="bar"><i class="${t.rate < 0.8 ? 'low' : ''}" style="width:${t.enough ? t.rate * 100 : 0}%"></i></div></td><td>${t.graded}</td><td>${t.close}</td></tr>`).join('')}</table></div>${r.patterns.length ? `<h3>Habits at the table</h3><ul>${r.patterns.map(p => `<li>${p.text} (${p.n} times)</li>`).join('')}</ul>` : ''}` : '<p>Nothing yet. Answer some drills or play some hands.</p>'}</div>
         <div class="panel"><h2>Settings</h2><div class="row"><label>Theme <select data-set="theme">${['auto', 'light', 'dark'].map(t => `<option ${s.theme === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Bot speed <select data-set="speed">${[['1000', 'slow'], ['500', 'normal'], ['150', 'fast'], ['0', 'instant']].map(([v, t]) => `<option value="${v}" ${s.speed === +v ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label><input type="checkbox" data-set="pause" ${s.pause ? 'checked' : ''}> Pause after each of my decisions</label></div></div>
-        <div class="panel"><h2>Backup</h2><p>${S.saving ? 'Progress is saved in this browser only.' : '<b>This browser is blocking saved data. Export before you close the page.</b>'} Export a file to keep it safe or move it to another computer.</p><div class="row"><button data-act="export">Export progress</button><label class="btn">Import progress <input type="file" accept="application/json,.json" data-import hidden></label><button class="quiet" data-act="reset">Erase everything</button></div></div>`); };
-    return { open: show, act: { lesson: v => go('learn/' + v), drill: v => go('drills/' + Object.keys(Z.G).find(g => Z.G[g].topic === v)), export: () => { const u = URL.createObjectURL(new Blob([S.exportText()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `poker-academy-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); toast('Progress exported'); },
-      reset: () => { if (confirm('Erase all progress in this browser? This cannot be undone unless you exported a file.')) { S.reset(); theme(); show(); toast('Progress erased'); } } },
+        ${syncHTML()}<div class="panel"><h2>Backup</h2><p>${S.saving ? 'Progress is saved on this device.' : '<b>This browser is blocking saved data. Export before you close the page.</b>'} Export a file to keep it safe or move it to another computer.</p><div class="row"><button data-act="export">Export progress</button><label class="btn">Import progress <input type="file" accept="application/json,.json" data-import hidden></label><button class="quiet" data-act="reset">Erase everything</button></div></div>`); };
+    return { open: show, submitKey: async v => { if (await Y.connect(v)) { theme(); show(); toast('This device is syncing'); } }, act: { syncNow: () => Y.run(), syncOff: () => { if (confirm('Stop syncing on this device? Progress stays here and in the gist.')) Y.disconnect(); }, lesson: v => go('learn/' + v), drill: v => go('drills/' + Object.keys(Z.G).find(g => Z.G[g].topic === v)), export: async () => { const file = new File([S.exportText()], 'poker-academy-progress.json', { type: 'application/json' }); if (navigator.standalone && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* cancelled */ } return; } const u = URL.createObjectURL(new Blob([S.exportText()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `poker-academy-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); toast('Progress exported'); },
+      reset: () => { if (confirm(`Erase all progress ${Y.on ? 'on every synced device' : 'in this browser'}? This cannot be undone unless you exported a file.`)) { S.reset(Y.on); theme(); show(); toast('Progress erased'); } } },
       key: k => { if (k === 'Enter') { const b = view.querySelector('[data-act=lesson]'); if (b) b.click(); } },
       set: (k, e) => { S.state.settings[k] = k === 'pause' ? e.checked : k === 'speed' ? +e.value : e.value; S.save(); theme(); toast('Saved'); },
-      load: async f => { try { if (f.size > 2e7) throw new Error('That file is too large.'); const t = await f.text(); if (S.state.results.length && !confirm('Replace the progress in this browser with this file?')) return show(); S.importText(t); theme(); show(); toast('Progress imported'); } catch (e) { toast(e instanceof SyntaxError ? 'That file is not valid JSON.' : e.message); show(); } } };
+      load: async f => { try { if (f.size > 2e7) throw new Error('That file is too large.'); const t = await f.text(); if (S.state.results.length && !confirm(`Replace the progress ${Y.on ? 'on every synced device' : 'in this browser'} with this file?`)) return show(); S.importText(t, Y.on); theme(); show(); toast('Progress imported'); } catch (e) { toast(e instanceof SyntaxError ? 'That file is not valid JSON.' : e.message); show(); } } };
   })();
 
   // ---------- theme, help, events ----------
@@ -273,13 +282,13 @@
   function help() { const d = $('#help'); if (d.open) return d.close(); d.innerHTML = `<h2>Keyboard shortcuts</h2><table>${HELP.map(r => `<tr><td class="soft">${r[0]}</td><td><b>${r[1]}</b></td><td>${r[2]}</td></tr>`).join('')}</table><button class="main" data-act="help">Close</button>`; d.showModal(); }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const a = b.dataset.act; if (b.tagName === 'A') e.preventDefault();
-    if (a === 'theme') return flip(); if (a === 'help') return help(); if (a === 'reload') return route(); if (ctl.act[a]) this_(a, b.dataset.v);
+    if (a === 'theme') return flip(); if (a === 'help') return help(); if (a === 'sign') { const i = view.querySelector('input[name=n]'); i.value = /^[-−]/.test(i.value) ? i.value.slice(1) : '-' + i.value; return i.focus(); } if (a === 'reload') return route(); if (ctl.act[a]) this_(a, b.dataset.v);
   });
-  document.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.form === 'answer' && ctl.submit) ctl.submit(new FormData(e.target).get('n')); });
+  document.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.form === 'sync') return ctl.submitKey(new FormData(e.target).get('key')); if (e.target.dataset.form === 'answer' && ctl.submit) ctl.submit(new FormData(e.target).get('n')); });
   document.addEventListener('input', e => { if (e.target.matches('[data-slide]') && ctl.slide) ctl.slide(e.target.value); });
   document.addEventListener('change', e => { const t = e.target; if (t.dataset.set && ctl.set) ctl.set(t.dataset.set, t); if (t.matches('[data-import]') && t.files[0]) ctl.load(t.files[0]); });
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const t = e.target, box = t.matches('input[name=n]') && /^[A-Zhm?]$/.test(e.key), typing = !box && t.matches('input[type=text], select');
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const t = e.target, box = t.matches('input[name=n]') && /^[A-Zhm?]$/.test(e.key), typing = !box && t.matches('input[type=text], input[type=password], select');
     if (box) e.preventDefault(); // capitals, h, m and ? are never part of an answer
     if (e.key === '?' && !typing) { e.preventDefault(); return help(); } if ($('#help').open) return;
     if (!typing && e.shiftKey && KEYS[e.key.toUpperCase()] && /^[a-z]$/i.test(e.key)) { e.preventDefault(); return go(KEYS[e.key.toUpperCase()]); }
@@ -293,5 +302,14 @@
   addEventListener('storage', e => { if (e.key === S.KEY) { S.load(); theme(); if (page === 'progress') ctl.open(); } });
   addEventListener('hashchange', route);
   S.load(); theme(); route();
+  let told = '';
+  Y.start(changed => { // called on every sync step; `changed` = progress arrived from another device
+    const { state, note } = Y.status; if (state === 'error' && note !== told) toast('Sync: ' + note); told = state === 'error' ? note : state === 'ok' ? '' : told;
+    if (page === 'progress') { const box = $('#sync'); if (changed) ctl.open(); else if (box) { const typed = box.querySelector('input'); box.outerHTML = syncHTML(); const i = $('#sync input'); if (i && typed) i.value = typed.value; } }
+    else if (changed && page === 'learn' && !args.length) ctl.open();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' || Y.dirty) Y.run(); });
+  addEventListener('online', () => Y.run());
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline mode is unavailable: ' + e.message));
   PA.app = { usingWorker, readNumber, peek: () => ctl.peek && ctl.peek() }; // peek is for tests/browser.js
 })();

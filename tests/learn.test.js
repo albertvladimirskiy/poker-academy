@@ -118,6 +118,45 @@
     for (const wait of [d, 3 * d, 7 * d, 16 * d]) { S.reviewed(s, true, now); eq(S.due(now + wait - 1).length, 0); now += wait; eq(S.due(now).length, 1); }
     S.reviewed(s, false, now); eq(S.due(now + 10 * m).length, 1, 'a miss starts over'); for (let i = 0; i < 5; i++) S.reviewed(s, true, now); eq(Object.keys(S.state.srs).length, 0, 'retired'); S.reset();
   });
+  group('Sync: two devices merge without losing anything', async () => {
+    const real = globalThis.fetch, spec = { g: 'need', P: 10, B: 5 }, k = JSON.stringify(spec), d = 864e5, tok = 'ghp_' + 'x'.repeat(36), FILE = 'poker-academy-progress.json';
+    const device = () => { const P = { def(n, f) { P[n] = f(P); } }; for (const [n, src] of PA.src) P.def(n, (0, eval)('(' + src + ')')); return { S: P.store, Y: P.sync, get st() { return P.store.state; } }; }; // a whole separate copy of the app
+    const gists = [], sent = []; let down = false, bad = false;
+    globalThis.fetch = async (url, o = {}) => { // a small stand-in for GitHub
+      if (down) throw new TypeError('offline'); sent.push([o.method, url, o.body || '']); const re = (s, b) => ({ ok: s < 300, status: s, headers: { get: () => null }, json: async () => JSON.parse(JSON.stringify(b)), text: async () => b });
+      if (bad || o.headers.Authorization !== 'Bearer ' + tok) return re(401, {}); const id = (/gists\/(\w+)$/.exec(url) || [])[1], g = gists.find(x => x.id === id);
+      if (o.method === 'POST') { const b = JSON.parse(o.body); assert(b.public === false, 'the gist must be secret'); gists.push({ id: 'g' + gists.length, created_at: '2026-01-0' + (gists.length + 1), files: b.files }); return re(201, gists.at(-1)); }
+      if (!id) return re(200, gists); if (!g) return re(404, {}); if (o.method === 'PATCH') g.files = JSON.parse(o.body).files; return re(200, g);
+    };
+    const pc = device(), ph = device();
+    try {
+      assert(!(await pc.Y.connect('hello')) && !pc.Y.on, 'nonsense key'); bad = true; assert(!(await pc.Y.connect(tok)) && !pc.Y.on && /did not accept/.test(pc.Y.status.note)); bad = false;
+      pc.S.record('outs', 'drill', true); pc.st.lessons.rules = { passed: true, best: 0.8, tries: 1 }; pc.st.settings.theme = 'dark'; assert(await pc.Y.connect(tok), pc.Y.status.note); eq(gists.length, 1);
+      // A phone with its own earlier practice joins the same gist.
+      ph.st.results.push({ t: 5, topic: 'ev', src: 'table', ok: false, err: 'call>fold' }); ph.st.lessons.betting = { passed: true, best: 1, tries: 2 }; ph.S.miss(spec, 1e12); assert(await ph.Y.connect(tok)); eq(gists.length, 1, 'finds the gist instead of making another');
+      eq(ph.st.results.map(r => r.topic), ['ev', 'outs']); assert(ph.st.lessons.rules.passed && ph.st.lessons.betting.passed); eq(ph.st.settings.theme, 'auto', 'settings stay on each device');
+      // Both devices change before either syncs again.
+      pc.S.record('bluff', 'drill', true); await ph.Y.run(); await pc.Y.run(); eq([pc.st.results.length, pc.st.srs[k].box, pc.st.settings.theme], [3, 0, 'dark']);
+      ph.S.reviewed(spec, true, 1e12 + d); ph.S.record('value', 'drill', false); pc.S.record('cbet', 'drill', true); await Promise.all([ph.Y.run(), pc.Y.run()]); await ph.Y.run(); await pc.Y.run(); await ph.Y.run(); // even writing at the same moment
+      for (const x of [pc, ph]) eq([x.st.results.length, x.st.srs[k].box], [5, 1], 'both devices have everything'); eq(pc.S.syncText(), ph.S.syncText());
+      const same = sent.length; await pc.Y.run(); await ph.Y.run(); assert(!sent.slice(same).some(x => x[0] === 'PATCH'), 'nothing new, nothing written');
+      // A finished review stays finished.
+      for (let i = 2; i < 6; i++) pc.S.reviewed(spec, true, 1e12 + i * d); eq(pc.st.srs, {}); await pc.Y.run(); await ph.Y.run(); eq(ph.st.srs, {}, 'not brought back'); ph.S.miss(spec, 1e12 + 9 * d); await ph.Y.run(); await pc.Y.run(); eq(Object.keys(pc.st.srs).length, 1, 'a new miss counts again');
+      // Offline: nothing is lost, and it catches up.
+      down = true; ph.S.record('odds', 'drill', true); assert(!(await ph.Y.run()) && ph.Y.on && ph.Y.status.state === 'offline'); down = false; await ph.Y.run(); await pc.Y.run(); eq(pc.st.results.length, 6);
+      // Erase on one device reaches the other, and later practice still syncs.
+      ph.S.reset(true); await ph.Y.run(); await pc.Y.run(); eq([pc.st.results.length, pc.st.lessons, pc.st.settings.theme], [0, {}, 'dark']); pc.S.record('outs', 'drill', true); await pc.Y.run(); await ph.Y.run(); eq(ph.st.results.length, 1);
+      // A brand new device joining after an erase keeps its own practice.
+      const pad = device(); pad.S.record('ev', 'drill', true); assert(await pad.Y.connect(tok)); eq(pad.st.results.length, 2); pad.Y.disconnect();
+      // A damaged shared file is never overwritten; a deleted one is recreated.
+      gists[0].files[FILE].content = 'oops'; pc.S.record('outs', 'drill', true); assert(!(await pc.Y.run()) && pc.Y.status.state === 'error'); eq(gists[0].files[FILE].content, 'oops'); gists.length = 0; await pc.Y.run(); eq(gists.length, 1); assert(gists[0].files[FILE].content.includes('"outs"'));
+      assert(!sent.some(x => x[1].includes(tok) || x[2].includes(tok)) && !pc.S.exportText().includes(tok), 'the key never leaves in an address, gist or file');
+    } finally { globalThis.fetch = real; pc.Y.disconnect(); ph.Y.disconnect(); }
+  });
+  group('Merging gives the same result in either order', () => {
+    const S = PA.store, r = E.rng(12), side = () => { S.reset(); for (let i = 0; i < 30; i++) { const s = { g: 'need', P: 10 + Math.floor(r() * 8), B: 5 }, t = 1e12 + Math.floor(r() * 50) * 864e5; r() < 0.5 ? S.miss(s, t) : S.reviewed(s, true, t); S.state.results.push({ t, topic: 'outs', src: 'drill', ok: r() < 0.5 }); if (r() < 0.3) S.state.lessons[['rules', 'odds'][i % 2]] = { passed: r() < 0.5, best: r(), tries: i }; } return S.exportText(); };
+    for (let i = 0; i < 40; i++) { const a = side(), b = side(); S.importText(a); S.merge(b); const ab = S.syncText(); S.merge(b); eq(S.syncText(), ab, 'merging twice changes nothing'); S.importText(b); S.merge(a); eq(S.syncText(), ab, 'order'); } S.reset();
+  });
   group('Progress file: round trip, and hostile files are cleaned', () => {
     const S = PA.store; S.reset(); S.record('outs', 'drill', false); S.state.lessons.rules = { passed: true, best: 1, tries: 1 }; S.miss({ g: 'need', P: 10, B: 5 }); const t = S.exportText(); S.reset(); eq(S.state.results.length, 0); S.importText(t); eq(S.exportText(), t); 
     for (const bad of ['', '[]', '{"v":2}', 'null']) { throws(() => S.importText(bad), bad); eq(S.exportText(), t, 'failed import changes nothing'); }

@@ -1,14 +1,23 @@
 // Progress: localStorage plus JSON export and import. Imported files are untrusted, so every field is rebuilt.
 PA.def('store', function (PA) {
   const KEY = 'poker-academy-v1', DAY = 864e5, STEPS = [10 * 6e4, DAY, 3 * DAY, 7 * DAY, 16 * DAY];
-  const blank = () => ({ v: 1, lessons: {}, results: [], srs: {}, hands: [], settings: { theme: 'auto', pause: true, speed: 500 } });
-  let S = blank(), ok = true;
+  // gen: raised when progress is erased or replaced, so sync does not bring the old data back.
+  // gone: reviews that were finished, with the time, so another device does not bring them back.
+  const blank = () => ({ v: 1, gen: 0, lessons: {}, results: [], srs: {}, gone: {}, hands: [], settings: { theme: 'auto', pause: true, speed: 500 } });
+  let S = blank(), ok = true, onSave = () => {};
   const has = typeof document !== 'undefined' && !globalThis.PA_NO_STORAGE; // tests.html must never touch real progress
   const num = (x, d = 0) => typeof x === 'number' && isFinite(x) ? x : d;
-  const specOk = s => { try { PA.quiz.build(s); return JSON.stringify(s).length < 4000; } catch { return false; } };
+  // Postflop spots are only replayed here, not analysed: a long review list must not freeze a phone.
+  const okMemo = new Map();
+  function specOk(s) {
+    const k = JSON.stringify(s) || ''; if (k.length >= 4000) return false; if (okMemo.has(k)) return okMemo.get(k); let good = true;
+    try { const G = PA.quiz.G; if (s && typeof s.g === 'string' && Object.hasOwn(G, s.g) && G[s.g].slow) { const h = PA.game.replay(PA.game.pack(s.h)); good = !h.done && h.toAct === s.h.hero && h.street > 0; } else PA.quiz.build(s); } catch { good = false; }
+    okMemo.set(k, good); return good;
+  }
   function clean(o) {
     if (!o || typeof o !== 'object' || o.v !== 1) throw new Error('This is not a Poker Academy progress file.');
-    const s = blank();
+    const s = blank(); s.gen = Math.max(0, num(o.gen));
+    for (const [k, t] of Object.entries(o.gone && typeof o.gone === 'object' ? o.gone : {}).slice(-2000)) if (k.length < 4000 && k[0] === '{') s.gone[k] = num(t);
     for (const l of PA.lessons ? PA.lessons.list : []) { const x = o.lessons && o.lessons[l.id]; if (x) s.lessons[l.id] = { passed: x.passed === true, best: Math.min(1, Math.max(0, num(x.best))), tries: num(x.tries) }; }
     const topics = PA.quiz ? PA.quiz.TOPICS : {};
     s.results = (Array.isArray(o.results) ? o.results : []).filter(r => r && Object.hasOwn(topics, r.topic)).slice(-5000).map(r => ({
@@ -21,7 +30,7 @@ PA.def('store', function (PA) {
     s.settings = { theme: ['auto', 'light', 'dark'].includes(g.theme) ? g.theme : 'auto', pause: g.pause !== false, speed: Math.min(2000, Math.max(0, num(g.speed, 500))) };
     return s;
   }
-  function save() { if (!has) return; try { localStorage.setItem(KEY, JSON.stringify(S)); ok = true; } catch { ok = false; } }
+  function save(quiet) { if (quiet !== true) onSave(); if (!has) return; try { localStorage.setItem(KEY, JSON.stringify(S)); ok = true; } catch { ok = false; } }
   function load() {
     if (!has) return;
     let raw; try { raw = localStorage.getItem(KEY); } catch { ok = false; return; } // storage blocked: play on, and Progress says so
@@ -30,15 +39,40 @@ PA.def('store', function (PA) {
   }
   function record(topic, src, good, extra = {}) { S.results.push({ t: Date.now(), topic, src, ok: good, ...extra }); if (S.results.length > 5000) S.results.shift(); save(); }
   // Leitner boxes: a miss goes to box 0, each later success moves it one step out, and success in the last box retires it.
-  function miss(spec, now = Date.now()) { S.srs[JSON.stringify(spec)] = { spec, box: 0, due: now + STEPS[0] }; save(); }
+  function miss(spec, now = Date.now()) { delete S.gone[JSON.stringify(spec)]; S.srs[JSON.stringify(spec)] = { spec, box: 0, due: now + STEPS[0] }; save(); }
   function reviewed(spec, good, now = Date.now()) {
     const k = JSON.stringify(spec), x = S.srs[k];
     if (!x) { if (!good) miss(spec, now); return; }
     if (!good) return miss(spec, now);
-    if (x.box >= 4) delete S.srs[k]; else { x.box++; x.due = now + STEPS[x.box]; }
+    if (x.box >= 4) { delete S.srs[k]; S.gone[k] = now; } else { x.box++; x.due = now + STEPS[x.box]; }
     save();
   }
   const due = (now = Date.now()) => Object.values(S.srs).filter(x => x.due <= now).sort((a, b) => a.due - b.due);
-  return { KEY, get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, due, STEPS,
-    exportText: () => JSON.stringify(S), importText(t) { S = clean(JSON.parse(t)); save(); }, reset() { S = blank(); save(); } };
+
+  // ---------- merging two devices ----------
+  const at = x => x.due - STEPS[x.box]; // when a review was last answered
+  const sorted = o => Object.fromEntries(Object.entries(o).sort((a, b) => a[0] < b[0] ? -1 : 1));
+  const union = (a, b, key, max) => [...new Map([...a, ...b].map(x => [key(x), x])).entries()].sort((p, q) => p[1].t - q[1].t || (p[0] < q[0] ? -1 : 1)).slice(-max).map(p => p[1]);
+  function mix(a, b) { // the order of a and b never matters
+    if (a.gen !== b.gen) return a.gen > b.gen ? a : b;
+    const o = { ...a, lessons: {}, srs: {}, gone: {} };
+    for (const id of new Set([...Object.keys(a.lessons), ...Object.keys(b.lessons)])) { const x = a.lessons[id], y = b.lessons[id]; o.lessons[id] = x && y ? { passed: x.passed || y.passed, best: Math.max(x.best, y.best), tries: Math.max(x.tries, y.tries) } : { ...(x || y) }; }
+    o.results = union(a.results, b.results, r => JSON.stringify([r.t, r.topic, r.src, r.ok, r.err || '']), 5000);
+    o.hands = union(a.hands, b.hands, h => JSON.stringify([h.t, h.deck, h.actions]), 60);
+    for (const k of new Set([...Object.keys(a.srs), ...Object.keys(b.srs), ...Object.keys(a.gone), ...Object.keys(b.gone)])) {
+      const xs = [a.srs[k], b.srs[k]].filter(Boolean).sort((x, y) => at(y) - at(x) || x.box - y.box), g = Math.max(a.gone[k] ?? -1, b.gone[k] ?? -1);
+      if (xs.length && at(xs[0]) > g) o.srs[k] = { ...xs[0] }; else o.gone[k] = g; // the latest answer wins
+    }
+    return o;
+  }
+  // Settings such as theme and bot speed stay on each device.
+  function syncText(x = S) { const { settings, ...o } = mix(x, x); void settings; return JSON.stringify({ v: 1, gen: o.gen, lessons: sorted(o.lessons), results: o.results.map(r => ({ t: r.t, topic: r.topic, src: r.src, ok: r.ok, ...(r.err ? { err: r.err } : {}) })), srs: sorted(o.srs), gone: sorted(o.gone), hands: o.hands }); }
+  // join = first contact between this device and the shared file: keep both sides whatever their gen.
+  function merge(text, join) {
+    const o = clean(JSON.parse(text)), before = syncText(); if (join) S.gen = o.gen = Math.max(S.gen, o.gen);
+    S = { ...mix(S, o), settings: S.settings }; if (syncText() === before) return false; save(true); return true;
+  }
+  return { KEY, persistent: has, syncText, merge, set onSave(f) { onSave = f; }, get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, due, STEPS,
+    exportText: () => JSON.stringify(S), // `replace` = the device is syncing, so this must win over the shared copy.
+    importText(t, replace) { const o = clean(JSON.parse(t)); if (replace) o.gen = Math.max(Date.now(), S.gen + 1); S = o; save(); }, reset(replace) { const gen = replace ? Math.max(Date.now(), S.gen + 1) : 0; S = blank(); S.gen = gen; save(); } };
 });
