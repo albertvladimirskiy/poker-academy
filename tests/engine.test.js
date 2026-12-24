@@ -24,8 +24,8 @@
     eq(n, [1302540, 1098240, 123552, 54912, 10200, 5108, 3744, 624, 40]);
   });
   group('7-card evaluator matches a separate naive evaluator (order of 12,000 random pairs)', () => {
-    const r = E.rng(11);
-    for (let i = 0; i < 12000; i++) {
+    const [part, of] = PATests.part || [0, 1], r = E.rng(11 + part);
+    for (let i = 0; i < 12000 / of; i++) {
       const d = E.shuffle(E.deck(), r), x = d.slice(0, 7), y = [...d.slice(0, 5), d[7], d[8]];
       const a = Math.sign(E.evaluate(x) - E.evaluate(y)), nx = naive7(x), b = Math.sign(cmp(nx, naive7(y)));
       assert(a === b && E.category(E.evaluate(x)) === nx[0], `${E.strs(x)} vs ${E.strs(y)}`);
