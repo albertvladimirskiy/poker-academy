@@ -11,7 +11,7 @@ const what = process.argv[2] || 'ui', shots = path.join(__dirname, 'shots'), sle
     const port = fs.readFileSync(pf, 'utf8').split('\n')[0], tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page');
     ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
     let id = 0; const wait = new Map();
-    ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { const w = wait.get(d.id); wait.delete(d.id); d.error ? w.j(new Error(d.error.message)) : w.r(d.result); }
+    ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { const w = wait.get(d.id); if (!w) return; wait.delete(d.id); d.error ? w.j(new Error(d.error.message)) : w.r(d.result); }
       if (d.method === 'Runtime.exceptionThrown') problems.push('exception: ' + (d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text));
       if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'assert'].includes(d.params.type)) problems.push('console ' + d.params.type + ': ' + d.params.args.map(a => a.value || a.description).join(' '));
       if (d.method === 'Log.entryAdded' && ['error', 'warning'].includes(d.params.entry.level)) problems.push('log: ' + d.params.entry.text + ' ' + (d.params.entry.url || ''));
@@ -116,11 +116,11 @@ const what = process.argv[2] || 'ui', shots = path.join(__dirname, 'shots'), sle
       await send('Page.reload'); await sleep(300); await until('document.body.innerText.includes("Leak report")'); check('Progress survives a reload', await js('PA.store.exportText()') === before);
       const t0 = await js('document.documentElement.dataset.theme'); await key('M', true); check('Dark and light mode switch', await js('document.documentElement.dataset.theme') !== t0); for (const p of ['learn', 'table', 'charts']) { await js(`location.hash='${p}'`); await sleep(400); await shot('theme2-' + p); }
       { const id = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'localStorage',{get(){throw new DOMException('blocked','SecurityError')}})` }); await send('Page.reload'); await sleep(300); await js(`location.hash='progress'`); await until('document.body.innerText.includes("blocking saved data")'); check('Blocked storage: the app still runs and says so', true); await send('Page.removeScriptToEvaluateOnNewDocument', id); await send('Page.reload'); await sleep(300); await until('document.querySelector("#nav a")'); }
-      await key('?'); check('Keyboard help opens', await js('document.querySelector("#help").open')); await key('?'); await size(390, 844); for (const p of ['learn', 'drills/open', 'table', 'progress']) { await js(`location.hash='${p}'`); await sleep(500); await wide('Phone width, ' + p); if (p === 'table') await shot('phone-table'); }
+      await key('?'); check('Keyboard help opens', await js('document.querySelector("#help").open')); await key('?'); await size(390, 844); for (const p of ['learn', 'drills/open', 'table', 'progress']) { await js(`location.hash='${p}'`); await sleep(500); await wide('Phone width, ' + p); if (p === 'table') { await until('document.querySelector(".controls button")'); check('Phone table: your cards and the buttons fit on one screen', await js('(()=>{scrollTo(0,0);const m=document.querySelector(".seat.me").getBoundingClientRect(),c=document.querySelector(".controls").getBoundingClientRect(),n=document.querySelector("#nav").getBoundingClientRect();return c.top>=m.bottom-2&&c.bottom<=n.top+4})()')); await shot('phone-table'); } }
       }
     }
     check('No console errors, warnings or internet requests', !problems.length, problems.slice(0, 8).join('\n'));
   } catch (e) { bad++; console.log('FAIL ' + e.message + '\n' + problems.join('\n')); }
-  try { ws && ws.close(); } catch {} proc.kill(); await sleep(500); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
+  try { ws && ws.send(JSON.stringify({ id: 1e9, method: 'Browser.close' })); } catch {} await Promise.race([new Promise(r => proc.exitCode !== null ? r() : proc.on('exit', r)), sleep(4000)]); proc.kill(); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log('Could not delete ' + prof + ': ' + e.message); }
   console.log(`\n${checks.length - Math.min(bad, checks.length)} of ${checks.length} browser checks passed`); process.exit(bad ? 1 : 0);
 })();

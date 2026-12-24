@@ -8,7 +8,7 @@
 - **Stacks.** You all start at 100bb. Between hands anyone below 100bb is topped up, and anyone above 200bb goes back to 100bb. Unequal stacks make real side pots possible. There is no rake.
 - **No folding when checking is free.**
 - **Range notation.** `ATs+` raises the kicker and keeps the ace. So `76s+` is only 76s. For connectors use `87s-54s`.
-- **Charts** are written by hand for teaching. They are not solver output. Hands near an edge are marked as close, and two actions are accepted.
+- **Charts** are written by hand for teaching. They are not solver output. Hands near an edge are marked as close, and more than one action is accepted.
 - **Small blind.** The course teaches raise or fold. Limping is never marked wrong, because it is a real strategy.
 - **Bots** follow published recipes: ranges, plus chances by hand strength. Their bet size never depends on their cards. They see only their own cards and public actions (tested).
 - **Opponent ranges** use Bayes' rule on those same recipes. The coach knows a bot's style, never its cards. Real people are less predictable than this.
@@ -16,12 +16,13 @@
 - **When is a spot "opinion"?** The EV is recomputed with folding odds × 1.6 and ÷ 1.6, with weak hands × 0.5 and × 1.6, and, if more betting could follow, with your share × 0.85 and × 1.1. An action is wrong only if it trails the best by more than a margin in every case. Margins: 2% of the pot if the action ends the betting, 8% on the turn and river, 12% on the flop, plus simulation error.
 - **Exact or simulated.** Hand against hand is always exact. Against one range it is exact from the flop on. Preflop ranges and multiway pots are simulated, with the margin shown.
 - **Mastery check:** five questions, four right to pass. No close spots are used. You can take a check without reading the lesson.
-- **Drills and table are never locked.** Only lessons unlock in order.
+- **Drills and table are never locked.** Lessons open in order, or you test out of one. Mixed drills use only topics you have reached.
 - **Reviews:** 10 minutes, then 1, 3, 7 and 16 days. A miss starts over.
 - **Imported files are not trusted.** Every field is checked and rebuilt.
 - **Four-colour deck** always on, so flushes are easy to see.
-- **Bluffs.** If the best action is a bet or raise while you are behind on average, not bluffing is accepted too. The one exception is a last-to-act river bluff against one player.
-- **Preflop outside the charts** (limpers, extra callers, big raises): only folding a premium hand, or raising a hand that never raises, is marked wrong. A raise far above the normal size is "right idea, costly size".
+- **Bluffs.** If the best action is a bet or raise while you are behind on average, not bluffing is accepted too. The one exception is a last-to-act river bluff with nothing against one player who can fold. Medium pairs may always check before the river.
+- **Preflop outside the charts** the price decides: your equity against the range they probably have, against what the call needs. Limped pots use the opening charts. A raise above 4 times the normal size is a mistake, above 1.8 times only "costly".
+- **Charts assume average opponents.** When equity against this player says otherwise, folding is accepted, and re-raising is rejected if it clearly loses. The coach says it adjusted.
 - **Close spots** never count as right or wrong in the leak report.
 - **Hosting.** GitHub Pages, from the `main` branch. Opening `index.html` from disk still works.
 - **Sync** is optional and uses one secret gist in the player's own GitHub account, because Pages cannot store data. The player makes a key that can only use gists and pastes it on each device.
@@ -29,3 +30,11 @@
 - **Merging.** Results and hands are combined, the best lesson result is kept, and the latest answer to a review wins. Erase or import on a synced device replaces the shared copy. Settings stay on each device.
 - **Damaged synced file:** it is reported and never overwritten.
 - **Offline.** On the hosted version a service worker tries the network first and falls back to the saved copy.
+- **Bet sizes** are judged loosely, because a one-street model likes big bets too much. Any bet from 40% to 100% of the pot is fine when betting is right.
+- **Labels.** Every verdict says what it rests on: math or rules, math based on assumed hands, a simple model, or strategy opinion.
+- **Mistake types** live in `js/train.js`. Three of one kind in the last 60 graded decisions counts as a habit and picks the next drill. After that come due reviews, the lowest skill, then the next lesson.
+- **XP:** 10 for a good decision, 5 for a close one, 0 for a mistake. Easy folds earn 2, so folding junk cannot farm levels. Chips never count.
+- **Ratings** are the share of good decisions, halving in weight every 25 decisions. They show after about 8.
+- **Streak** days count when you finish the daily session: 14 items, or 10 minutes and at least 8.
+- **Lesson hands** are scripted in `js/hands.js`. A test fails if the coach disagrees with a hand's own answer.
+- **Real hands** fill unknown cards at random. The coach never reads them, they are never shown, and no result is given. Range reading is softened by 15%, because real people do not follow a recipe.
