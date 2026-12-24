@@ -108,6 +108,8 @@ PA.def('engine', function () {
     }
   }
 
+  const describeA = s => describe(s).replace(/^(?=pair|straight|flush|full|royal)/, 'a ').replace(/^(?=(ace|eight) high)/, 'an ').replace(/^(?=\w+ high)(?!an )/, 'a '); // for use after "has"
+
   // ---------- odds and EV. `pot` always means everything in the middle before you act ----------
   const odds = {
     need: (pot, call) => call / (pot + call),                         // equity needed to call
@@ -316,7 +318,7 @@ PA.def('engine', function () {
     else if (cat === 2) {
       const bp = (bs >> 13) & 8191;
       if (bcat === 0) tier = 5;
-      else if (bcat === 1) tier = x !== y && hitX && hitY ? 5 : pairTier();
+      else if (bcat === 1) tier = x !== y && [x, y].every(r => (s >> 13) >> r & 1) ? 5 : pairTier(); // a pair below the board pair can be counterfeited
       else tier = ((s >> 13) & 8191) === bp ? 0 : pairTier();
     } else if (cat === 1) tier = bcat === 1 ? 0 : pairTier();
     let draw = 0;
@@ -330,7 +332,7 @@ PA.def('engine', function () {
   }
 
   return {
-    RANKS, SUITS, SYM, RANK_NAME, rank, suit, str, card, cards, strs, rng, shuffle, deck, CAT, evalMasks, evaluate, category, describe, odds,
+    RANKS, SUITS, SYM, RANK_NAME, rank, suit, str, card, cards, strs, rng, shuffle, deck, CAT, evalMasks, evaluate, category, describe, describeA, odds,
     drawOuts, outsVs, C1, C2, comboIndex, classOf, CLASSES, COMBO_CLASS, CLASS_COMBOS, parseRange, classesIn, live, weights,
     equityExact, comboEquities, equityMC, equityVsRange, sampler, classify, TIER, DRAW
   };

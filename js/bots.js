@@ -47,11 +47,11 @@ PA.def('bots', function (PA) {
       opener: mem.opener, threeBettor: mem.three, iOpened: mem.opener === i, initiative: mem.last === i, cold: mem.callers > 0, posOf: j => j >= 0 ? h.pos(j) : '', n: h.n };
   }
   // Who raised preflop, tracked from public actions.
-  const memory = () => ({ opener: -1, three: -1, last: -1, callers: 0, limpers: 0 });
+  const memory = () => ({ opener: -1, three: -1, last: -1, callers: 0, cold: 0, limpers: 0 });
   function remember(mem, h, i, a) { // call before h.act
     if (h.street) return;
     if (a.type === 'raise') { if (h.raises === 0) mem.opener = i; if (h.raises === 1) mem.three = i; mem.last = i; mem.callers = 0; }
-    if (a.type === 'call') { if (h.raises) mem.callers++; else mem.limpers++; }
+    if (a.type === 'call') { if (h.raises) { mem.callers++; mem.cold++; } else mem.limpers++; }
   }
 
   // Returns f(combo) -> [passive exit, call or check, raise]; the three always add to 1.

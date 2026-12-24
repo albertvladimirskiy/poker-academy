@@ -77,6 +77,8 @@ PA.def('coach', function (PA) {
   function model(saved, tr, opts, n = 12000, forceMC = false) {
     const { g, W } = tr, hero = saved.hero, foes = g.alive().filter(j => j !== hero), weak = weakSet(g), hole = g.hole[hero];
     const resp = opts.map(o => responses(saved, tr, o)), ev = opts.map(() => SCEN.map(() => 0)), info = opts.map(() => ({ fold: 0, called: 0, raised: 0 }));
+    // After an all-in nobody can bet later, so the "share later" scenarios do not apply to that option.
+    const over = opts.map(o => o.add >= g.stacks[hero] || foes.every(j => g.bet[j] + g.stacks[j] <= (o.type === 'raise' ? o.to : g.level)));
     if (foes.length === 1 && g.street > 0 && !forceMC) {
       const v = foes[0], { eq: e, ks } = E.comboEquities(hole, g.board, W[v]); let eq0 = 0, w0 = 0;
       for (const k of ks) { eq0 += W[v][k] * e[k]; w0 += W[v][k]; }
@@ -87,7 +89,7 @@ PA.def('coach', function (PA) {
         const back = (addH, addV) => { const tot = g.total.slice(); tot[hero] += addH; tot[v] += addV; const m = Math.min(tot[hero], tot[v]); let win = 0, sure = 0; tot.forEach(t => { win += Math.min(t, m); if (tot[hero] > tot[v]) sure += t - Math.min(t, m); }); return [win, sure]; };
         const [win, sure] = back(o.add, r.add), add3 = r.raise ? Math.min(r.to - g.bet[hero], g.stacks[hero]) : 0, [win3, sure3] = r.raise ? back(add3, r.to - g.bet[v]) : [0, 0];
         SCEN.forEach((s, y) => {
-          let sum = 0, wt = 0, cw = 0, ce = 0, giveUp = 0, goOn = 0, rw = 0; const real = s.real || 1;
+          let sum = 0, wt = 0, cw = 0, ce = 0, giveUp = 0, goOn = 0, rw = 0; const real = s.real && !over[x] ? s.real : 1;
           for (const k of ks) {
             const w = W[v][k] * (s.weak && weak[k] ? s.weak : 1); let f = r.fold ? r.fold[k] : 0; if (s.fold && r.fold) f = s.fold(f);
             const up = r.raise ? Math.min(r.raise[k], 1 - f) : 0, c = 1 - f - up;
@@ -99,7 +101,7 @@ PA.def('coach', function (PA) {
           if (!y) info[x] = { fold: 1 - cw / wt, called: cw ? ce / cw : 0, raised: rw / wt };
         });
       });
-      return { eq: eq0 / w0, err: 0, exact: true, ev, info, evErr: 0 };
+      return { eq: eq0 / w0, err: 0, exact: true, ev, info, errs: opts.map(() => 0) };
     }
     const rnd = E.rng(saved.deck.slice(0, 12).reduce((a, c) => Math.imul(a, 53) + c | 0, saved.actions.length)), pick = foes.map(j => E.sampler(W[j]));
     const base = new Uint8Array(52); [...hole, ...g.board].forEach(c => base[c] = 1);
@@ -117,7 +119,7 @@ PA.def('coach', function (PA) {
       opts.forEach((o, x) => {
         if (o.type === 'fold') return; const seen = [];
         SCEN.forEach((s, y) => {
-          const fk = y === 1 || y === 2 ? y : 0, real = s.real || 1; let p = seen[fk];
+          const fk = y === 1 || y === 2 ? y : 0, real = s.real && !over[x] ? s.real : 1; let p = seen[fk];
           if (p === undefined) {
             const tot = g.total.slice(), out = g.folded.slice(); tot[hero] += o.add; let called = 0, up = -1;
             for (const j of foes) { const r = resp[x][j]; let f = r.fold ? r.fold[combo[j]] : 0; if (r.fold && s.fold) f = s.fold(f); if (u[j] < f) out[j] = true; else { called++; if (r.raise && up < 0 && u[j] >= 1 - r.raise[combo[j]]) up = j; } }
@@ -126,17 +128,18 @@ PA.def('coach', function (PA) {
               const r = resp[x][up]; add = Math.min(r.to - g.bet[hero], g.stacks[hero]); tot[hero] += add - o.add; tot[up] += r.to - g.bet[up];
               for (const j of foes) if (j !== up && resp[x][j].fold) out[j] = true;
             } else for (const j of foes) if (!out[j]) tot[j] += resp[x][j].add;
-            const sum = tot.reduce((a, t) => a + t, 0); p = seen[fk] = { back: called ? heroPay(tot, out, score, hero) : sum, add, up: up >= 0, called };
+            const sum = tot.reduce((a, t) => a + t, 0), m = Math.max(0, ...foes.filter(j => !out[j]).map(j => tot[j])); // hero's uncalled chips simply come back
+            p = seen[fk] = { sure: called && tot[hero] > m ? tot.reduce((a, t) => a + Math.max(0, t - m), 0) : 0, back: called ? heroPay(tot, out, score, hero) : sum, add, up: up >= 0, called };
             if (!y) { if (called) info[x].called += p.back / Math.max(1, sum); else info[x].fold++; if (up >= 0) info[x].raised++; sq[x] += (p.back - add) ** 2; }
           }
-          const got = p.back * (p.called ? real : 1) - p.add;
+          const got = p.called ? (p.back - p.sure) * real + p.sure - p.add : p.back - p.add;
           if (p.up) { giveUp[x][y] -= ws[y] * o.add; goOn[x][y] += ws[y] * got; } else ev[x][y] += ws[y] * got;
         });
       });
     }
-    let evErr = 0;
-    opts.forEach((o, x) => { if (o.type === 'fold') return; ev[x] = ev[x].map((t, y) => (t + Math.max(giveUp[x][y], goOn[x][y])) / wt[y]); evErr = Math.max(evErr, 1.96 * Math.sqrt(Math.max(0, sq[x] / n - ev[x][0] ** 2) / n)); info[x].called /= Math.max(1, n - info[x].fold); info[x].fold /= n; info[x].raised /= n; });
-    eq /= n; return { eq, err: 1.96 * Math.sqrt(Math.max(0, eqSq / n - eq * eq) / n), exact: false, ev, info, evErr };
+    const errs = opts.map(() => 0);
+    opts.forEach((o, x) => { if (o.type === 'fold') return; ev[x] = ev[x].map((t, y) => (t + Math.max(giveUp[x][y], goOn[x][y])) / wt[y]); errs[x] = 1.96 * Math.sqrt(Math.max(0, sq[x] / n - ev[x][0] ** 2) / n); info[x].called /= Math.max(1, n - info[x].fold); info[x].fold /= n; info[x].raised /= n; });
+    eq /= n; return { eq, err: 1.96 * Math.sqrt(Math.max(0, eqSq / n - eq * eq) / n), exact: false, ev, info, errs };
   }
 
   // ---------- describing ranges ----------
@@ -154,7 +157,7 @@ PA.def('coach', function (PA) {
     if (g.n !== 6) return null;
     const get = (kind, key, exact, note) => ({ kind, key, cls, acts: PA.charts.actions(kind, key, cls), exact, note });
     if (g.raises === 0) {
-      if (pos === 'BB') return { kind: null, cls, acts: E.classesIn('TT+, AJs+, KQs, AQo+').has(cls) ? ['raise'] : ['check'], exact: false, note: 'No chart covers the big blind against limpers.' };
+      if (pos === 'BB') return { kind: null, cls, acts: E.classesIn('TT+, AJs+, KQs, AQo+').has(cls) ? ['raise'] : E.classesIn('66+, A8s+, A5s-A4s, KTs+, QTs+, JTs, T9s, ATo+, KJo+').has(cls) ? ['check', 'raise'] : ['check'], exact: false, note: 'No chart covers the big blind against limpers.' };
       return get('open', pos, !mem.limpers, mem.limpers ? 'Someone limped in. The chart is for unopened pots, so use it only as a guide and raise about 1bb more for each limper.' : '');
     }
     const op = g.pos(mem.opener);
@@ -164,9 +167,9 @@ PA.def('coach', function (PA) {
     }
     if (g.raises === 2 && mem.opener === hero && g.stacks[mem.three] > 0) {
       const ip = B.POSTFLOP.indexOf(pos) > B.POSTFLOP.indexOf(g.pos(mem.three)), key = `${pos}_${ip ? 'ip' : 'oop'}`;
-      if (PA.charts.vs3bet[key]) { const note = mem.callers ? 'Another player called the 3-bet, which the chart does not cover.' : mem.limpers ? 'There was a limper before your raise.' : g.level > 26 ? 'The 3-bet is larger than the chart assumes.' : ''; return get('vs3bet', key, !note, note); }
+      if (PA.charts.vs3bet[key]) { const note = mem.cold ? 'Another player also called, which the chart does not cover.' : mem.limpers ? 'There was a limper before your raise.' : g.level > 26 ? 'The 3-bet is larger than the chart assumes.' : ''; return get('vs3bet', key, !note, note); }
     }
-    return { kind: null, cls, acts: E.classesIn('QQ+, AKs, AKo').has(cls) ? ['raise', 'call'] : ['fold', 'call'], exact: false, note: 'No simplified chart covers this action.' };
+    return { kind: null, cls, acts: E.classesIn('QQ+, AKs, AKo').has(cls) ? ['raise', 'call'] : E.classesIn('JJ-TT, AQs, AJs, A5s, A4s, KQs, AQo').has(cls) ? ['fold', 'call', 'raise'] : ['fold', 'call'], exact: false, note: 'No simplified chart covers this action.' };
   }
 
   // ---------- the one entry point ----------
@@ -194,10 +197,13 @@ PA.def('coach', function (PA) {
     if (chart) {
       const A = chart.acts, legal = opts.map(o => o.type).filter((t, i, a) => a.indexOf(t) === i); let accept = A.filter(t => legal.includes(t));
       if (!accept.length) accept = [legal.includes('check') ? 'check' : 'call'];
-      if (!chart.exact) { // outside the charts only the far-off action is graded wrong
-        const far = A.includes('raise') ? 'fold' : A[0] === 'fold' && A.length === 1 ? 'raise' : null; accept = legal.filter(t => t !== far);
+      if (!chart.exact) { // outside the charts, only folding a premium hand or raising a hand that never raises is wrong
+        const premium = A.includes('raise') && !A.includes('fold') && E.classesIn(PREMIUM).has(chart.cls); accept = legal.filter(t => t === 'fold' ? !premium : t === 'raise' ? A.includes('raise') : true);
       } else if (g.pos(hero) === 'SB' && g.raises === 0) accept = [...new Set([...accept, 'call'])]; // completing the small blind is a real strategy this course skips
       const status = !chart.exact ? 'opinion' : A.length > 1 ? 'mixed' : 'clear', word = { raise: g.raises === 0 ? 'raise' : g.raises === 1 ? '3-bet' : '4-bet', call: g.raises === 0 ? 'limp' : 'call', fold: 'fold', check: 'check' };
+      // Usual sizes; far bigger raises are the right idea at the wrong price.
+      const usual = g.raises === 0 ? (g.pos(hero) === 'SB' ? 6 : 5) + 2 * mem.limpers : g.raises === 1 ? g.level * (B.POSTFLOP.indexOf(g.pos(hero)) > B.POSTFLOP.indexOf(g.pos(mem.last)) ? 3 : 4) : Math.round(g.level * 2.3), sizeOk = o => o.type !== 'raise' || g.raises > 2 || o.to <= usual * 1.8 || (g.raises === 2 && o.to === L.maxTo && L.maxTo <= g.level * 4);
+      if (accept.includes('raise') && L.canRaise && g.raises < 3) advice.push(`If you raise, a normal size here is about ${bb(Math.max(L.minTo, Math.min(L.maxTo, usual)))}. Much more risks a lot to win a little.`);
       const best = accept.includes(A[0]) ? A[0] : accept[0], says = A.map(a => word[a]).join(' or ');
       advice.push(chart.kind ? `The simplified chart (${chart.key.replace(/_/g, ' ')}) says ${says} with ${chart.cls}.` : `Rule of thumb with ${chart.cls}: ${says}.`);
       if (chart.note) advice.push(chart.note);
@@ -205,20 +211,25 @@ PA.def('coach', function (PA) {
       if (g.pos(hero) === 'SB' && g.raises === 0) advice.push('Limping from the small blind is a real option that this course leaves out, so it is not marked wrong.');
       assume.push('Charts assume 100bb stacks and average opponents. They are simplified, not solver output.');
       const topic = g.raises === 0 ? 'open' : g.raises === 1 ? 'vsraise' : 'vs3bet';
-      return { ...base, kind: 'chart', topic, status, best, accept, chart, options: opts.map(o => ({ ...o, ok: accept.includes(o.type) })), word,
+      return { ...base, kind: 'chart', topic, status, best, accept, chart, options: opts.map(o => ({ ...o, ok: accept.includes(o.type) && sizeOk(o) })), word,
         hint: L.call && !opening ? `Price: ${pct(need)} equity needed. ${ranges.length !== 1 ? 'Several players are in.' : `${name(ranges[0].seat)}: ${ranges[0].about}`} Where will you sit after the flop?` : 'Think about your seat and how many players are left to act.' };
     }
 
     // Model spots: an option is wrong only if it trails the best one by more than `tol` in every scenario.
-    const use = SCEN.map((s, y) => y).filter(y => !(SCEN[y].real && closing)), tol = (closing ? 0.02 : g.street === 1 ? 0.12 : 0.08) * pot + 2 * m.evErr;
+    const use = SCEN.map((s, y) => y).filter(y => !(SCEN[y].real && closing)), tol = (closing ? 0.02 : g.street === 1 ? 0.12 : 0.08) * pot, slack = x => tol + Math.min(0.05 * pot, m.errs[x]); // each option answers for its own simulation error
     const rows = opts.map((o, x) => ({ ...o, ev: m.ev[x][0], lo: Math.min(...use.map(y => m.ev[x][y])), hi: Math.max(...use.map(y => m.ev[x][y])), foldPct: m.info[x].fold, called: m.info[x].called, raisedPct: m.info[x].raised }));
-    const topAt = use.map(y => Math.max(...m.ev.map(e => e[y]))); rows.forEach((r, x) => r.ok = use.some((y, q) => m.ev[x][y] >= topAt[q] - tol));
-    const bestRow = rows.reduce((a, r) => r.ev > a.ev ? r : a), types = [...new Set(rows.filter(r => r.ok).map(r => r.type))], status = types.length === 1 ? 'clear' : 'opinion';
+    const topAt = use.map(y => Math.max(...m.ev.map(e => e[y]))); rows.forEach((r, x) => r.ok = use.some((y, q) => m.ev[x][y] >= topAt[q] - slack(x)));
+    const bestRow = rows.reduce((a, r) => r.ev > a.ev ? r : a);
+    // A bluff lives on folds, which one street of modelling cannot judge well. Only a last-to-act river bluff against one player is graded strictly.
+    const bluffy = bestRow.type === 'raise' && m.eq < 1 / (foes.length + 1) && !(g.street === 3 && foes.length === 1 && closing);
+    if (bluffy) rows.filter(r => r.type !== 'raise').reduce((a, r) => r.ev > a.ev ? r : a).ok = true;
+    const types = [...new Set(rows.filter(r => r.ok).map(r => r.type))], status = types.length === 1 ? 'clear' : 'opinion';
     const flips = [...new Set(use.filter(y => { const t = m.ev.reduce((a, e, x) => e[y] > m.ev[a][y] ? x : a, 0); return rows[t].type !== bestRow.type; }).map(y => SCEN[y].name))];
     const verb = t => t === 'raise' ? (g.level ? 'raising' : 'betting') : { fold: 'folding', call: 'calling', check: 'checking' }[t], cap = s => s[0].toUpperCase() + s.slice(1);
     const callRow = rows.find(r => r.type === 'call'), raiseRow = rows.filter(r => r.type === 'raise').sort((a, b) => b.ev - a.ev)[0];
     if (callRow) facts.push(`${closing ? 'Calling ends the betting, so pot odds settle call against fold' : 'If no more chips went in after your call'}: calling is worth ${bb(callRow.ev)}${closing && foes.length === 1 && m.exact ? ` (${pct(m.eq)} × ${bb(contest + L.call)} − ${bb(L.call)})` : ''}. Folding is worth 0.`);
     if (raiseRow) advice.push(`Best ${g.level ? 'raise' : 'bet'} in the model: ${raiseRow.label.toLowerCase().replace(/^(bet|raise to) /, '')}. ${foes.length > 1 ? 'Everyone folds' : 'They fold'} ${pct(raiseRow.foldPct)} of the time. ${raiseRow.raisedPct > 0.005 ? `They raise back ${pct(raiseRow.raisedPct)}. ` : ''}When they continue, you win about ${pct(raiseRow.called)} of the pot at showdown on average. EV ${bb(raiseRow.ev)}.`);
+    if (bluffy) advice.push('This is mostly a bluff: you are behind on average and the profit comes from folds. That depends on the opponent, so not bluffing is accepted too.');
     advice.push(status === 'clear' ? `${cap(verb(bestRow.type))} comes out best at ${bb(bestRow.ev)}, and it stays best or nearly so when the assumptions change.` : `${cap(verb(bestRow.type))} comes out best at ${bb(bestRow.ev)}, but this spot is close${flips.length ? `. The answer flips if ${flips.join(', or if ')}` : ''}. Accepted: ${types.map(verb).join(' or ')}.`);
     if (raiseRow && rows.filter(r => r.type === 'raise' && r.ok).length > 1 && bestRow.type === 'raise') advice.push('Several sizes are close. Treat the size as a matter of style.');
     assume.push(`Opponent model: ${ranges.map(r => `${r.pos} is ${r.styleName.toLowerCase()} (${r.about.replace(/\.$/, '').toLowerCase()})`).join('; ')}. Ranges follow from that style and every action so far.`);
@@ -227,8 +238,9 @@ PA.def('coach', function (PA) {
     if (!closing) assume.push('Later betting is not modelled: EV assumes the hand is checked down. Close results mean little here.' + (L.call ? '' : ' Looking at one street only tends to favour betting over checking.'));
     if (foes.length > 1) assume.push('If you check or call, players still to act are assumed not to raise.');
     const initiative = g.street === 1 && mem.last === hero, topic = foes.length > 1 ? 'multiway' : L.call ? 'odds' : initiative ? 'cbet' : m.eq >= 0.5 ? 'value' : 'bluff';
-    const made = E.classify(g.hole[hero][0], g.hole[hero][1], g.board.length ? g.board : []), hand = g.street ? `You have ${E.TIER[made.tier]}${made.draw ? ` with a ${E.DRAW[made.draw]}` : ''}.` : '';
-    return { ...base, kind: 'model', topic, status, best: bestRow.type, accept: types, options: rows, tol, evErr: m.evErr, flips,
+    const made = E.classify(g.hole[hero][0], g.hole[hero][1], g.board.length ? g.board : []), plays = g.street === 3 && made.score === E.evaluate(g.board), pairLike = E.category(made.score) <= 2 && made.tier >= 1 && made.tier <= 4;
+    const hand = g.street ? `You have ${E.describeA(made.score)}${plays ? ', all of it on the board' : pairLike ? ` (${E.TIER[made.tier]})` : ''}${made.draw ? `, with a ${E.DRAW[made.draw]}` : ''}.` : '';
+    return { ...base, kind: 'model', topic, status, best: bestRow.type, accept: types, options: rows, tol, evErr: Math.max(...m.errs), flips,
       hint: `${hand} ${L.call ? `You need ${pct(need)} to call. Which hands in their range do you beat?` : 'Would worse hands call a bet? Would better hands fold?'} ${foes.length > 1 ? 'You must get past several players.' : cap(ranges[0].about)}`.trim() };
   }
 
@@ -259,7 +271,7 @@ PA.def('coach', function (PA) {
   }
   function buildSpot(s) {
     const h = PA.game.pack(s.h); PA.game.replay(h); const an = analyze(h), g = advance(h);
-    return { type: 'choice', prompt: `You are ${an.pos}. The pot is ${bb(an.pot)}${an.call ? ` and it costs ${bb(an.call)} to call` : ' and it is checked to you'}. What do you do?`, spot: h, analysis: an,
+    return { type: 'choice', prompt: `You are ${an.pos}. The pot is ${bb(an.pot)}${an.call ? ` and it costs ${bb(an.call)} to call` : g.alive().some(j => j !== h.hero && g.acted[j] !== null) ? ' and it is checked to you' : ' and you are first to act'}. What do you do?`, spot: h, analysis: an,
       choices: an.options.map(o => ({ id: o.id, label: o.label })), accept: an.options.filter(o => o.ok).map(o => o.id), status: an.status, hint: an.hint, facts: an.facts, advice: an.advice, assume: an.assume, board: g.board };
   }
   const checkedTo = (g, i) => g.level === 0 && g.alive().every(j => j === i || g.acted[j] !== null);

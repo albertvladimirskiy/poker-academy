@@ -20,3 +20,6 @@
 - **Reviews:** 10 minutes, then 1, 3, 7 and 16 days. A miss starts over.
 - **Imported files are not trusted.** Every field is checked and rebuilt.
 - **Four-colour deck** always on, so flushes are easy to see.
+- **Bluffs.** If the best action is a bet or raise while you are behind on average, not bluffing is accepted too. The one exception is a last-to-act river bluff against one player.
+- **Preflop outside the charts** (limpers, extra callers, big raises): only folding a premium hand, or raising a hand that never raises, is marked wrong. A raise far above the normal size is "right idea, costly size".
+- **Close spots** never count as right or wrong in the leak report.

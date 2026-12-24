@@ -37,7 +37,7 @@ PA.def('lessons', function (PA) {
   'q:b1', ['need'], () => [
     Q('b1', 'The flop bet is 6bb. What is the smallest legal raise (stacks are deep)?', ['Raise to 12bb', 'Raise to 7bb', 'Raise to 18bb', 'Raise to 9bb'], 'A raise must add at least the last bet: 6 + 6 = 12bb.', F),
     Q('b2', 'A player bets 10bb and the next player raises to 25bb. What is the smallest re-raise?', ['To 40bb', 'To 35bb', 'To 50bb', 'To 26bb'], 'The last raise added 15bb, so the next must add at least 15bb: 25 + 15 = 40bb.', F),
-    Q('b3', 'You are all in for 30bb. Two opponents each put in 70bb. How much can you win in total?', ['90bb', '170bb', '60bb', '140bb'], 'You match 30bb from each player: 3 × 30 = 90bb. The rest is a side pot between the other two.', F),
+    Q('b3', 'You are all in for 30bb. Two opponents each put in 70bb. How big is the pot you can win, with your own chips included?', ['90bb', '170bb', '30bb', '140bb'], 'You match 30bb from each player: 3 × 30 = 90bb. The rest is a side pot between the other two.', F),
     Q('b4', 'You bet 10bb. A player goes all in for 14bb and everyone else folds. What can you do?', ['Call or fold only', 'Call, fold or re-raise', 'Nothing, the hand is over'], 'The all in added only 4bb, less than a full raise of 10bb, so it does not reopen the betting for you.', F),
     Q('b5', 'Everyone just calls the big blind preflop. The action reaches the big blind. What can they do?', ['Check or raise', 'Only check', 'They must fold or call'], 'The big blind has not acted voluntarily yet, so they keep the option to raise.', F)]);
 

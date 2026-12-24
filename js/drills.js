@@ -28,7 +28,7 @@ PA.def('quiz', function (PA) {
     const a = known(s.a, 2), b = known(s.b, 2), bd = known(s.board, 5); distinct(a, b, bd);
     const x = E.evaluate(a, bd), y = E.evaluate(b, bd), w = x > y ? 'A' : x < y ? 'B' : 'split';
     return choice({ prompt: 'Who wins at showdown?', show: [['Hand A', a], ['Hand B', b], ['Board', bd]], hint: 'Find the best five cards out of seven for each player. Kickers count only if they make the best five.',
-      facts: [`Hand A has a ${E.describe(x)}. Hand B has a ${E.describe(y)}.`, w === 'split' ? 'The best five cards are equal, so the pot is split.' : `Hand ${w} wins${E.describe(x) === E.describe(y) ? ' on the next highest cards (kickers)' : ''}.`] },
+      facts: [`Hand A has ${E.describeA(x)}. Hand B has ${E.describeA(y)}.`, w === 'split' ? 'The best five cards are equal, so the pot is split.' : `Hand ${w} wins${E.describe(x) === E.describe(y) ? ' on the next highest cards (kickers)' : ''}.`] },
     [['A', 'Hand A'], ['B', 'Hand B'], ['split', 'Split pot']], [w]);
   });
 
@@ -51,13 +51,13 @@ PA.def('quiz', function (PA) {
   const drawSpot = (n, r) => until(() => { const d = deal(2 + n, r), h = d.slice(0, 2), b = d.slice(2); if (E.category(E.evaluate(h, b)) > 1) return 0; const o = E.drawOuts(h, b).all.length; return o >= 4 && (o !== 9 && o !== 4 || r() < 0.4) && { h: S(h), b: S(b) }; }, r);
   def('outs', 'outs', 'Count your outs', r => drawSpot(r() < 0.7 ? 3 : 4, r), s => { const h = known(s.h, 2), b = known(s.b); distinct(h, b); if (b.length < 3 || b.length > 4) throw new Error('Bad board'); const o = E.drawOuts(h, b);
     const both = o.flush.filter(c => o.straight.includes(c));
-    return number({ prompt: 'How many cards give you a straight or better on the next card?', show: [['Your hand', h], ['Board', b]], hint: 'Count the flush cards first. Then add only the straight cards you have not already counted.',
+    return number({ prompt: 'How many cards give you a straight or better on the next card, using at least one of your own two cards?', show: [['Your hand', h], ['Board', b]], hint: 'Count the flush cards first. Then add only the straight cards you have not already counted.',
       facts: [o.flush.length ? `Flush cards: ${o.flush.length}.` : '', o.straight.length ? `Straight cards: ${o.straight.length}.` : '', o.boat.length ? `Full house or better: ${o.boat.length}.` : '', both.length ? `${list(both)} ${both.length > 1 ? 'are' : 'is'} on both lists, so count ${both.length > 1 ? 'them' : 'it'} once.` : '', `Total: ${o.all.length} outs (${list(o.all)}).`],
       advice: ['These are cards that complete your draw. Some may still lose to a better hand, so treat the count as a ceiling.'] }, o.all.length, 0, 'outs'); });
   def('outsvs', 'outs', 'Outs against a shown hand', r => until(() => { const d = deal(8, r), h = d.slice(0, 2), v = d.slice(2, 4), b = d.slice(4, 4 + (r() < 0.6 ? 3 : 4)); if (E.evaluate(h, b) >= E.evaluate(v, b)) return 0; const o = E.outsVs(h, v, b).win.length; return o >= 2 && o <= 21 && E.category(E.evaluate(v, b)) >= 1 && { h: S(h), v: S(v), b: S(b) }; }, r), s => {
     const h = known(s.h, 2), v = known(s.v, 2), b = known(s.b); distinct(h, v, b); if (b.length < 3 || b.length > 4) throw new Error('Bad board'); const o = E.outsVs(h, v, b);
     return number({ prompt: 'Your opponent shows you their hand. How many cards put you strictly ahead on the next card?', show: [['Your hand', h], ['Opponent', v], ['Board', b]], hint: 'Go rank by rank. Check that the card does not also improve your opponent.',
-      facts: [`You have a ${E.describe(E.evaluate(h, b))}; they have a ${E.describe(E.evaluate(v, b))}.`, `Outs: ${o.win.length} (${list(o.win)}).`, o.tie.length ? `Another ${o.tie.length} would tie: ${list(o.tie)}.` : ''] }, o.win.length, 0, 'outs'); });
+      facts: [`You have ${E.describeA(E.evaluate(h, b))}; they have ${E.describeA(E.evaluate(v, b))}.`, `Outs: ${o.win.length} (${list(o.win)}).`, o.tie.length ? `Another ${o.tie.length} would tie: ${list(o.tie)}.` : ''] }, o.win.length, 0, 'outs'); });
   def('hit', 'outs', 'Chance to hit', r => ({ o: pick([4, 6, 8, 9, 12, 15], r), k: pick([1, 2], r) }), s => { inRange(s.o, 1, 21); inRange(s.k, 1, 2); const x = s.k === 1 ? O.hitNext(s.o, 47) : O.hitByRiver(s.o), rule = s.o * (s.k === 1 ? 2 : 4);
     return number({ prompt: `You are on the flop with ${s.o} outs. About how often do you hit ${s.k === 1 ? 'on the turn alone' : 'by the river, if you see both cards'}? The shortcut answer, or anything within 5 points, counts.`, hint: 'Rule of 2 and 4: outs × 2 for one card, × 4 for two cards.',
       facts: [`Exact: ${pct(x)}. The shortcut gives ${rule}%${Math.abs(rule - x * 100) > 3 ? ', which runs high because you count hitting twice' : ''}.`, 'Use ×4 only when you will see both cards without paying again, for example when you are all in.'] }, x * 100, Math.max(5, Math.abs(rule - x * 100) + 0.01), '%'); });
@@ -141,8 +141,11 @@ PA.def('quiz', function (PA) {
   }
   function grade(q, a) {
     if (q.type === 'number') { const good = typeof a === 'number' && isFinite(a) && Math.abs(a - q.answer) <= q.tol + 1e-9; return { ok: good, verdict: good ? 'Correct' : 'Not quite', answer: n1(q.answer) + (q.unit === '%' ? '%' : ' ' + q.unit) }; }
+    if (q.analysis) { // postflop spots use the coach's own grade, so drills and table never disagree
+      const o = q.analysis.options.find(x => x.id === a), v = PA.coach.grade(q.analysis, o); return { ok: v.ok, verdict: v.title, answer: q.accept.map(i => q.choices.find(c => c.id === i).label).join(' or ') };
+    }
     const good = q.accept.includes(a), names = q.accept.map(i => q.choices.find(c => c.id === i).label);
-    return { ok: q.accept.length === q.choices.length ? null : good, verdict: !good ? 'Not quite' : q.status === 'clear' ? 'Correct' : 'Accepted: this one is close', answer: names.join(' or ') };
+    return { ok: good && q.status !== 'clear' ? null : good, verdict: !good ? 'Not quite' : q.status === 'clear' ? 'Correct' : 'Accepted: this one is close', answer: names.join(' or ') };
   }
   const make = (g, r = Math.random) => G[g].make(r);
   return { G, TOPICS, POS, build, grade, make, pick, int, deal, list, bb, n1, pct, def, choice, number, inRange };

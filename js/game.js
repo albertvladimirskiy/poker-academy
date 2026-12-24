@@ -98,7 +98,7 @@ PA.def('game', function (PA) {
   const pack = h => ({ stacks: h.stacks.map(Number), button: h.button, deck: h.deck.map(Number), styles: h.styles.map(String), hero: h.hero, actions: h.actions.map(a => a.type === 'raise' ? { type: 'raise', to: a.to } : { type: String(a.type) }) });
   // Rebuild a saved hand up to `upto` actions.
   function replay(h, upto = Infinity) {
-    if (!Array.isArray(h.styles) || h.styles.length !== h.stacks.length || !h.styles.every((s, i) => i === h.hero || (PA.bots && Object.hasOwn(PA.bots.STYLES, s))) || !(h.hero >= 0 && h.hero < h.stacks.length)) throw new Error('Bad hand');
+    if (!Array.isArray(h.styles) || h.styles.length !== h.stacks.length || !h.styles.every((s, i) => i === h.hero || (PA.bots && Object.hasOwn(PA.bots.STYLES, s))) || !Number.isInteger(h.hero) || !(h.hero >= 0 && h.hero < h.stacks.length)) throw new Error('Bad hand');
     const g = new Hand(h); for (const a of h.actions.slice(0, upto)) g.act(a); return g;
   }
   return { Hand, settle, replay, pack, SB, BB, STREETS };

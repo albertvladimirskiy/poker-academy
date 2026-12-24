@@ -24,8 +24,9 @@ PA.def('store', function (PA) {
   function save() { if (!has) return; try { localStorage.setItem(KEY, JSON.stringify(S)); ok = true; } catch { ok = false; } }
   function load() {
     if (!has) return;
-    const raw = localStorage.getItem(KEY); if (!raw) return;
-    try { S = clean(JSON.parse(raw)); } catch { localStorage.setItem(KEY + '-damaged', raw); S = blank(); } // keep the unreadable copy
+    let raw; try { raw = localStorage.getItem(KEY); } catch { ok = false; return; } // storage blocked: play on, and Progress says so
+    if (!raw) return;
+    try { S = clean(JSON.parse(raw)); } catch { try { localStorage.setItem(KEY + '-damaged', raw); } catch { ok = false; } S = blank(); } // keep the unreadable copy
   }
   function record(topic, src, good, extra = {}) { S.results.push({ t: Date.now(), topic, src, ok: good, ...extra }); if (S.results.length > 5000) S.results.shift(); save(); }
   // Leitner boxes: a miss goes to box 0, each later success moves it one step out, and success in the last box retires it.
@@ -38,6 +39,6 @@ PA.def('store', function (PA) {
     save();
   }
   const due = (now = Date.now()) => Object.values(S.srs).filter(x => x.due <= now).sort((a, b) => a.due - b.due);
-  return { get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, due, STEPS,
+  return { KEY, get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, due, STEPS,
     exportText: () => JSON.stringify(S), importText(t) { S = clean(JSON.parse(t)); save(); }, reset() { S = blank(); save(); } };
 });

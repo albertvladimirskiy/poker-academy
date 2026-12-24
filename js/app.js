@@ -68,18 +68,19 @@
   function questionHTML(x, foot = '', focus = true) {
     const q = x.q, done = x.res, sp = q.spot ? walk(q.spot) : null, long = q.type === 'choice' && q.choices.some(c => c.label.length > 34);
     const form = q.type === 'number'
-      ? `<form data-form="answer" class="row"><label>Your answer <input type="text" inputmode="decimal" name="n" size="8" autocomplete="off" ${focus && !done ? 'data-auto' : ''} ${done ? 'disabled' : ''} value="${done ? esc(x.ans) : ''}"></label> <span class="soft">${q.unit}</span>${done ? '' : '<button class="main">Check<kbd>Enter</kbd></button>'}</form>`
-      : `<div class="choices${long ? ' stack' : ''}">${q.choices.map((c, i) => `<button data-act="choose" data-v="${esc(c.id)}" ${done ? 'disabled' : ''} class="${done ? (q.accept.includes(c.id) ? 'yes' : c.id === x.ans ? 'no' : '') : ''}">${esc(c.label)}<kbd>${i + 1}</kbd></button>`).join('')}</div>`;
+      ? `<form data-form="answer" class="row"><label>Your answer <input type="text" inputmode="decimal" name="n" size="8" autocomplete="off" ${focus && !done ? 'data-auto' : ''} ${done ? 'disabled' : ''} value="${esc((done ? x.ans : x.draft) || '')}"></label> <span class="soft">${q.unit}</span>${done ? '' : '<button class="main">Check<kbd>Enter</kbd></button>'}</form>`
+      : `<div class="choices${long ? ' stack' : ''}">${q.choices.map((c, i) => `<button data-act="choose" data-v="${esc(c.id)}" ${done ? 'disabled' : ''} class="${done ? (q.accept.includes(c.id) ? 'yes' : c.id === x.ans ? (done.ok === null ? 'meh' : 'no') : '') : ''}">${esc(c.label)}<kbd>${i + 1}</kbd></button>`).join('')}</div>`;
     const shows = q.show.length ? `<div class="shows">${q.show.map(([t, cs]) => `<div><small>${esc(t)}</small>${cardsHTML(cs)}</div>`).join('')}</div>` : '';
     const body = `<h2>${esc(q.prompt)}</h2>${shows}${form}
       ${!done && x.hint ? `<div class="hint">${esc(q.hint)}</div>` : ''}${!done ? `<button data-act="hint" class="quiet">Hint<kbd>H</kbd></button>` : ''}
-      ${done ? `<div aria-live="polite">${verdict(done.ok, done.verdict + (done.ok === true && q.type === 'choice' ? '' : `. Answer: ${done.answer}`))}${sayAll(q)}${q.analysis ? evTable(q.analysis) : ''}${q.chart ? `<p><a href="#charts/${q.chart.kind}/${q.chart.key}/${q.chart.cls}">See this chart</a></p>` : ''}</div>` : ''}${foot}`;
+      ${done ? `<div aria-live="polite">${verdict(done.ok, done.verdict + (done.ok === true && q.type === 'choice' && !q.analysis ? '' : `. Answer: ${done.answer}`))}${sayAll(q)}${q.analysis ? evTable(q.analysis) : ''}${q.chart ? `<p><a href="#charts/${q.chart.kind}/${q.chart.key}/${q.chart.cls}">See this chart</a></p>` : ''}</div>` : ''}${foot}`;
     return sp ? `<div class="play drill"><div>${tableHTML(q.spot, sp)}${body}</div><div><h3>So far</h3>${logHTML(q.spot, sp)}${rangesHTML(q.analysis, !done)}</div></div>` : body;
   }
-  const readNumber = s => { const t = String(s).trim().replace(/[−–]/g, '-').replace(/(bb|%|outs?|combos?)$/i, '').trim().replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN; };
+  const showHint = x => { const i = view.querySelector('input[name=n]'); x.hint = true; if (i) x.draft = i.value; };
+  const readNumber = s => { const t = String(s).trim().replace(/[−–]/g, '-').replace(/(bb|%|outs?|combos?)$/i, '').trim().replace(/^([+-]?\d{1,3}(,\d{3})+)(?=\.|$)/, x => x.replace(/,/g, '')).replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN; };
   // Returns true if the answer was accepted for grading.
   function answer(x, v, src, review) {
-    if (x.res) return false; let val = v;
+    if (!x || x.res) return false; let val = v;
     if (x.q.type === 'number') { val = readNumber(v); if (!isFinite(val)) { toast('Type a number, for example 33 or 2.5'); return false; } }
     x.ans = v; x.res = Z.grade(x.q, val); S.record(x.q.topic, src, x.res.ok);
     if (x.res.ok === false) S.miss(x.q.spec); else if (review) S.reviewed(x.q.spec, true); return true;
@@ -119,19 +120,20 @@
       paint(`<article class="read"><p><a href="#learn" data-act="list">All lessons</a></p><h1>${les.title}</h1><section class="panel">${rich(les.body)}</section><section class="panel"><h2>Worked example</h2>${rich(les.html)}</section>
         <section class="panel"><h2>Try one</h2>${questionHTML(x, x.res ? '<button data-act="again">Another one<kbd>N</kbd></button>' : '', false)}</section><button class="main" data-act="check">Take the mastery check<kbd>M</kbd></button></article>`);
     };
-    const load = async spec => { const t = token; loading(); const q = await build(spec); if (t !== token) return false; x = { q }; show(); return true; };
+    const load = async spec => { const t = token; x = null; loading(); const q = await build(spec); if (t !== token) return false; x = { q }; show(); return true; };
     const openLesson = async id => { if (!L.byId(id) || !L.unlocked(id, S.state)) { go('learn'); return; } les = L.byId(id); les.html = les.html || les.example(); mode = 'read'; await load(L.practice(id)); window.scrollTo(0, 0); };
     const next = async () => {
+      if (mode !== 'check' || !chk || !x || !x.res) return;
       if (++chk.i < chk.specs.length) return load(chk.specs[chk.i]);
       const st = S.state.lessons[les.id] || { passed: false, best: 0, tries: 0 }, r = chk.right / chk.specs.length; S.state.lessons[les.id] = { passed: st.passed || r >= L.PASS, best: Math.max(st.best, r), tries: st.tries + 1 }; S.save(); mode = 'result'; show();
     };
-    const ans = v => { if (answer(x, v, 'lesson') && mode === 'check' && x.res.ok) chk.right++; show(); };
+    const ans = v => { if (!x) return; if (answer(x, v, 'lesson') && mode === 'check' && x.res.ok) chk.right++; show(); };
     return { open: id => { mode = 'list'; return id ? openLesson(id) : list(); },
-      act: { lesson: v => go('learn/' + v), list: () => go('learn'), choose: ans, hint: () => { if (x && !x.res) { x.hint = true; show(); } }, again: () => load(L.practice(les.id)),
-        check: async () => { mode = 'check'; loading('Preparing five questions…'); const t = token, specs = await run('lessons.check', les.id); if (t !== token) return; chk = { specs, i: 0, right: 0 }; await load(specs[0]); }, next },
+      act: { lesson: v => go('learn/' + v), list: () => go('learn'), choose: ans, hint: () => { if (x && !x.res) { showHint(x); show(); } }, again: () => load(L.practice(les.id)),
+        check: async () => { if (mode !== 'read') return; mode = 'check'; x = chk = null; loading('Preparing five questions…'); const t = token, specs = await run('lessons.check', les.id); if (t !== token) return; chk = { specs, i: 0, right: 0 }; await load(specs[0]); }, next },
       submit: ans, peek: () => x && x.q,
       key: k => { if (mode === 'list') { if (k === 'Enter') { const n = L.next(S.state); if (n) go('learn/' + n.id); } return; }
-        if (mode === 'result') return; if (/^[1-9]$/.test(k) && !x.res && x.q.type === 'choice' && x.q.choices[k - 1]) return ans(x.q.choices[k - 1].id); if (k === 'h') return this_('hint'); if (mode === 'read') { if (k === 'n' && x.res) return this_('again'); if (k === 'm') return this_('check'); } if (mode === 'check' && k === 'Enter' && x.res) return next(); } };
+        if (mode === 'result' || !x) return; if (/^[1-9]$/.test(k) && !x.res && x.q.type === 'choice' && x.q.choices[k - 1]) return ans(x.q.choices[k - 1].id); if (k === 'h') return this_('hint'); if (mode === 'read') { if (k === 'n' && x.res) return this_('again'); if (k === 'm') return this_('check'); } if (mode === 'check' && k === 'Enter' && x.res) return next(); } };
   })();
   const this_ = (name, v) => Promise.resolve(ctl.act[name](v)).catch(fail);
 
@@ -148,13 +150,13 @@
       paint(`${head()}<div class="panel"><p class="soft small">${review ? 'Review of a spot you missed. ' : ''}${Z.TOPICS[x.q.topic]}. ${streak > 1 ? `${streak} in a row.` : ''}</p>${questionHTML(x, x.res ? '<button class="main" data-act="next" data-auto>Next<kbd>Enter</kbd></button>' : '')}</div>`);
     };
     const next = async () => {
-      const t = ++token, due = S.due(); review = false; let spec;
+      const t = ++token, due = S.due(); x = null; review = false; let spec;
       if (mode === 'review' || due.length) { if (!due.length) { x = null; return show(); } spec = due[0].spec; review = true; }
       loading('Finding a spot…'); if (!spec) spec = await run('quiz.make', mode === 'mix' ? Z.pick(mixW, Math.random) : mode);
       if (t !== token) return; const q = await build(spec); if (t !== token) return; x = { q }; show();
     };
-    const ans = v => { if (answer(x, v, 'drill', review)) streak = x.res.ok === false ? 0 : streak + 1; show(); };
-    return { open: m => { if (m && (all.includes(m) || m === 'review' || m === 'mix')) mode = m; return next(); }, set: (k, e) => { if (e.value) go('drills/' + e.value); }, act: { mode: v => go('drills/' + v), choose: ans, next, hint: () => { if (x && !x.res) { x.hint = true; show(); } } }, submit: ans, peek: () => x && x.q,
+    const ans = v => { if (!x) return; if (answer(x, v, 'drill', review)) streak = x.res.ok === false ? 0 : streak + 1; show(); };
+    return { open: m => { if (m && (all.includes(m) || m === 'review' || m === 'mix')) mode = m; return next(); }, set: (k, e) => { if (e.value) go('drills/' + e.value); }, act: { mode: v => go('drills/' + v), choose: ans, next: () => x && !x.res ? undefined : next(), hint: () => { if (x && !x.res) { showHint(x); show(); } } }, submit: ans, peek: () => x && x.q,
       key: k => { if (!x) return; if (/^[1-9]$/.test(k) && !x.res && x.q.type === 'choice' && x.q.choices[k - 1]) ans(x.q.choices[k - 1].id); else if (k === 'h') this_('hint'); else if ((k === 'Enter' || k === 'n') && x.res) next().catch(fail); } };
   })();
 
@@ -171,7 +173,7 @@
     function step() {
       clearTimeout(timer); if (page !== 'table') return;
       if (g.done) { if (!h.saved) { h.saved = true; stacks = g.stacks.slice(); net += g.result.net[hero]; played++; S.state.hands.push({ ...pack(h), t: Date.now() }); if (S.state.hands.length > 60) S.state.hands.shift(); S.save(); } return show(); }
-      if (g.toAct === hero) { const P = presets(); to = P[Math.min(1, P.length - 1)] ? P[Math.min(1, P.length - 1)][1] : g.legal().minTo; an = null; const me = h, n = h.actions.length; show(); run('coach.analyze', pack(h)).then(r => { if (h === me && h.actions.length === n) { an = r; if (hint) show(); } }).catch(fail); return; }
+      if (g.toAct === hero) { const P = presets(); const oop = g.raises && B.POSTFLOP.indexOf(g.pos(hero)) < B.POSTFLOP.indexOf(g.pos(mem.last)), d = g.street ? 1 : g.raises ? (oop ? 1 : 0) : g.pos(hero) === 'SB' ? 1 : 0; to = P[d] ? P[d][1] : g.legal().minTo; an = null; const me = h, n = h.actions.length; show(); run('coach.analyze', pack(h)).then(r => { if (h === me && h.actions.length === n) { an = r; if (hint) show(); } }).catch(oops); return; }
       show(); timer = setTimeout(() => { if (page !== 'table' || g.done || g.toAct === hero) return; push(B.decide(h.styles[g.toAct], g, g.toAct, mem)); step(); }, g.folded[hero] ? S.state.settings.speed / 4 : S.state.settings.speed);
     }
     async function act(a) {
@@ -179,8 +181,9 @@
       try {
         const r = await run('coach.analyze', pack(h), a.type === 'raise' ? a.to : undefined); if (h !== me) return; const v = A.grade(r, a);
         S.record(r.topic, 'table', v.ok, v.err ? { err: v.err } : {}); fb = { r, v }; hint = false; push(a); busy = false; paused = S.state.settings.pause && !g.done; paused ? show() : step();
-      } catch (e) { busy = false; fail(e); }
+      } catch (e) { busy = false; oops(e); }
     }
+    const oops = e => { if (page === 'table') fail(e); else console.error(e); };
     const lock = () => view.querySelectorAll('.controls button').forEach(b => b.disabled = true);
     function presets() {
       const l = g.legal(); if (!l.canRaise) return []; const c = t => Math.max(l.minTo, Math.min(l.maxTo, Math.round(t))), k = 2 * mem.limpers;
@@ -203,6 +206,7 @@
       return out || '<p class="soft">Make a decision and the coach will explain it here, with the numbers. Press H for a hint first.</p>';
     }
     function show() {
+      if (page !== 'table') return; // the coach may answer after you have left
       const w = walk(h);
       paint(`<div class="play"><div>${tableHTML(h, w)}<div class="panel controls">${controls()}</div></div><div><div class="panel"><h2>Coach</h2><div aria-live="polite">${coach()}</div></div><div class="panel"><h2>This hand</h2>${logHTML(h, w)}</div><p class="small soft">Hands this session: ${played}. Result: ${bb(net)}. <button class="quiet" data-act="seats">New opponents</button></p></div></div>`);
     }
@@ -284,7 +288,10 @@
     if (/^(Arrow|Home|End)/.test(e.key) && page === 'replay' || e.key === ' ' || e.key === 'Enter') e.preventDefault(); // Enter must not also click the button we focus next
     if (ctl.key) ctl.key(e.key.length === 1 ? e.key.toLowerCase() : e.key);
   });
-  mq.addEventListener('change', theme); addEventListener('hashchange', route);
+  mq.addEventListener('change', theme);
+  // Another tab saved: keep both in step.
+  addEventListener('storage', e => { if (e.key === S.KEY) { S.load(); theme(); if (page === 'progress') ctl.open(); } });
+  addEventListener('hashchange', route);
   S.load(); theme(); route();
   PA.app = { usingWorker, readNumber, peek: () => ctl.peek && ctl.peek() }; // peek is for tests/browser.js
 })();

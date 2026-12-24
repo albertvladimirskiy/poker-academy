@@ -35,7 +35,7 @@
       const s = Z.make(g, r), q = Z.build(JSON.parse(JSON.stringify(s))), text = JSON.stringify([q.prompt, q.facts, q.advice]);
       assert(!/NaN|undefined|Infinity|null/.test(text), g + ': ' + text); assert(q.facts.length + q.advice.length && Z.TOPICS[q.topic] && q.hint, g);
       if (q.type === 'number') { assert(Z.grade(q, q.answer).ok && !Z.grade(q, q.answer + q.tol + 1).ok && !Z.grade(q, NaN).ok, g); assert(Z.grade(q, +q.answer.toFixed(1)).ok, g + ' rounded answer'); }
-      else { assert(q.accept.length && q.accept.every(a => q.choices.some(c => c.id === a)), g); for (const c of q.choices) eq(Z.grade(q, c.id).ok, q.accept.length === q.choices.length ? null : q.accept.includes(c.id), g); if (q.status === 'clear') eq(q.accept.length, 1, g); }
+      else { assert(q.accept.length && q.accept.every(a => q.choices.some(c => c.id === a)), g); for (const c of q.choices) eq(Z.grade(q, c.id).ok, !q.accept.includes(c.id) ? false : q.status === 'clear' ? true : null, g); if (q.status === 'clear') eq(q.accept.length, 1, g); }
     } }
   });
   // Hand-built spots with answers worked out on paper.
@@ -45,7 +45,7 @@
     const A = PA.coach, st = ['balanced', 'tight', 'tight', 'tight', 'tight', 'tight'];
     for (const [hole, right] of [['5s4d', 'fold'], ['AhAd', 'call']]) { // seat 0 opens the button, the big blind (tight) shoves over it
       const an = A.analyze(mk(hole, 'KsQh9d5c4s', [F, F, F, R(5), F, R(200)], st));
-      assert(an.closing && an.kind === 'model'); near(an.need, 195 / 401, 1e-12, 'call 97.5bb to win 103bb'); const call = an.options.find(o => o.type === 'call'); near(call.ev, an.eq * 401 - 195, 401 * 0.012); eq(an.best, right); eq(an.accept, [right]); assert(A.grade(an, { type: right }).ok && A.grade(an, { type: right === 'call' ? 'fold' : 'call' }).ok === false);
+      assert(an.closing && an.kind === 'model'); near(an.need, 195 / 401, 1e-12, 'call 97.5bb to win 103bb'); const call = an.options.find(o => o.type === 'call'); near(call.ev, an.eq * 401 - 195, 401 * 0.012); eq(an.best, right); eq(an.accept, [right]); assert(A.grade(an, { type: right }).ok !== false && A.grade(an, { type: right === 'call' ? 'fold' : 'call' }).ok === false);
     }
     // River, last to act, nuts against a bet: folding must be wrong; the nut hand has equity 1.
     const h = mk('AsKs', 'QsJsTs2d3c', [F, F, F, R(5), F, L, K, K, K, K, R(8)], st); const an = A.analyze(h); near(an.eq, 1, 1e-12); assert(!an.accept.includes('fold')); near(an.options.find(o => o.type === 'call').ev, 19, 1e-9, 'pot of 11 plus the 8 bet'); eq(an.best, 'raise');
@@ -58,7 +58,7 @@
       const word = { raise: an.call ? 'Raising' : 'Betting', call: 'Calling', fold: 'Folding', check: 'Checking' }[an.best]; assert(text.includes(word + ' comes out best'), text); eq(an.status === 'clear', an.accept.length === 1); eq(an.status === 'clear', text.includes('stays best'), text);
       const top = Math.max(...an.options.map(o => o.ev)); for (const o of an.options) { const v = A.grade(an, o); if (o.ev === top) assert(v.ok !== false, 'the best option can never be a mistake'); eq(v.ok === false, !an.accept.includes(o.type)); near(v.cost, top - o.ev, 1e-9); assert(o.lo <= o.ev + 1e-9 && o.hi >= o.ev - 1e-9); }
       if (an.call) { near(an.need, an.call / (an.call + parseFloat(/to win ([\d.]+)bb/.exec(text)[1]) * 2), 1e-3); assert(text.includes(Z.pct(an.need))); }
-      if (an.exact && i % 2 === 0) { const tr = A.track(s.h), o = A.options(tr.g), x = A.model(s.h, tr, o), y = A.model(s.h, tr, o, 20000, true); near(y.eq, x.eq, y.err * 2 + 0.004, 'equity'); o.forEach((_, k) => near(y.ev[k][0], x.ev[k][0], y.evErr * 2 + 0.03 * an.pot, g + ' EV of ' + o[k].label)); }
+      if (an.exact && i % 2 === 0) { const tr = A.track(s.h), o = A.options(tr.g), x = A.model(s.h, tr, o), y = A.model(s.h, tr, o, 20000, true); near(y.eq, x.eq, y.err * 2 + 0.004, 'equity'); o.forEach((_, k) => near(y.ev[k][0], x.ev[k][0], y.errs[k] * 2 + 0.03 * an.pot, g + ' EV of ' + o[k].label)); }
     }
   });
   group('Coach: range tracking keeps the real hand and follows Bayes', () => {
@@ -74,6 +74,25 @@
     a = an('AhAd', [R(5), R(15), F, F, F, F], { hero: 3 }); eq([a.topic, a.chart.key, a.best], ['vs3bet', 'UTG_oop', 'raise']);
     a = an('KhTd', [L], { hero: 4 }); eq(a.status, 'opinion'); // a limper: outside the charts
     a = an('AhAd', [F, F, F, F], { hero: 1 }); eq([a.best, A.grade(a, L).ok, A.grade(a, F).ok], ['raise', null, false], 'small blind limp is not marked wrong');
+  });
+  group('Review fixes: preflop grading outside the exact charts', () => {
+    const A = PA.coach, st = ['balanced', 'tight', 'tight', 'passive', 'tight', 'tight'], an = (h, acts, x, o) => A.analyze(mk(h, '8sJd9d5c4s', acts, st, o), x), g = (a, y) => A.grade(a, y).ok;
+    let a = an('Qh2h', [L, F, F]); assert(g(a, F) !== false, 'chart says raise or fold with Q2s'); a = an('Ah5h', [F, R(5), L]); assert(g(a, F) !== false); a = an('Kh9h', [F, F, R(10)]); assert(g(a, F) !== false); a = an('Ah3d', [L, L, L]); assert(g(a, F) !== false); a = an('AhAd', [L, F, F]); eq(g(a, F), false, 'folding aces is still wrong');
+    a = an('7h2d', [R(5), R(15), F, F, F], 200, { hero: 2 }); eq(g(a, R(200)), false); a = an('7h2d', [L, F, F, F, F], 200, { hero: 2 }); eq([g(a, R(200)), g(a, K)], [false, null]);
+    a = an('Kh2h', [F, F, F], 200); eq([g(a, R(200)), A.grade(a, R(200)).title], [null, 'Right idea, costly size']); a = an('Kh2h', [F, F, F], 5); eq(g(a, R(5)), true);
+    a = A.analyze(mk('KhJh', '8sJd9d5c4s', [R(5), L, R(20), F, F, F], ['tight', 'tight', 'tight', 'balanced', 'tight', 'tight'], { hero: 3 })); eq([a.chart.exact, a.status], [false, 'opinion'], 'a caller in between is outside the chart'); assert(g(a, L) !== false);
+  });
+  group('Review fixes: wild jams, bluffs, hints, hand labels, prompts', () => {
+    const A = PA.coach, st = ['balanced', 'balanced', 'passive', 'tight', 'tight', 'tight'], flop = [F, F, F, L, L, K, K, K];
+    let h = mk('Ac5h', 'Td5d7s2c9h', flop, st), a = A.analyze(h, 198), jam = a.options.find(o => o.to === 198), top = Math.max(...a.options.map(o => o.ev)); assert(top - jam.ev > a.pot / 2, 'the jam really is bad'); assert(!jam.ok && A.grade(a, R(198)).title !== 'Reasonable: this one is close', 'and is not called close'); eq(A.analyze(h).accept.slice().sort(), a.accept.slice().sort(), 'trying a jam does not loosen the grading');
+    // The two EV methods agree in every scenario, not only the first.
+    h = mk('Ac5h', 'Td5d7s2c9h', [F, F, F, L, F, K, K], st); const tr = A.track(h), o = A.options(tr.g, 198), x = A.model(h, tr, o), y = A.model(h, tr, o, 40000, true); o.forEach((_, i) => A.SCEN.forEach((s, k) => near(y.ev[i][k], x.ev[i][k], y.errs[i] * 1.8 + 0.1, o[i].label + ', ' + s.name)));
+    const t = (c, b) => E.classify(...C(c), C(b)).tier; eq([t('7h4h', 'KsKd7c4s'), t('9h8h', 'AcAd9s8d'), t('9h8h', '7c7d9s8d')], [2, 2, 5], 'counterfeited two pair');
+    const hint = (c, b) => { const r = A.analyze(mk(c, b, [F, F, F, L, F, K, K, K, K, K, K, K].slice(0, 11), st)); return r.hint; };
+    assert(hint('JhJs', '2dTsQsKs7s').startsWith('You have a flush, king high'), hint('JhJs', '2dTsQsKs7s')); assert(hint('2h3h', 'Ts9s8d7c6h').startsWith('You have a straight, ten high, all of it on the board')); assert(hint('AhKd', 'QcJsTd9h8c').startsWith('You have a straight, ace high.')); assert(hint('AhKh', '8c8d8s8h9c').startsWith('You have four eights.'));
+    const r = E.rng(4); let first = 0; for (let i = 0; i < 40; i++) { const q = Z.build(Z.make('multiway', r)), g = PA.game.replay(q.spot), any = g.alive().some(j => j !== q.spot.hero && g.acted[j] !== null); if (!q.analysis.call) { assert(q.prompt.includes(any ? 'checked to you' : 'first to act'), q.prompt); first += !any; } } assert(first);
+    for (let i = 0; i < 60; i++) { const q = Z.build(Z.make(['value', 'cbet', 'bluff', 'river'][i % 4], r)); for (const c of q.choices) eq(Z.grade(q, c.id).ok, A.grade(q.analysis, q.analysis.options.find(o => o.id === c.id)).ok, 'drill and table agree'); }
+    eq(E.describeA(E.evaluate(C('JhJs'), C('Jd7c2s'))), 'three jacks'); eq(E.describeA(E.evaluate(C('AhKs'), C('Jd7c2s'))), 'an ace high'); throws(() => PA.game.replay({ ...h, hero: 0.5, styles: [...st] })); throws(() => PA.game.replay({ ...h, hero: '0' }));
   });
   group('Leak report points at the weakest topic', () => {
     const t = (topic, ok, n, err) => Array.from({ length: n }, () => ({ topic, ok, err })), A = PA.coach;
