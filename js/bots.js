@@ -64,7 +64,7 @@ PA.def('bots', function (PA) {
     };
     if (x.street === 0) {
       let R, C;
-      const lvl = Math.max(x.raises, x.call >= 60 ? 3 : x.call >= 24 ? 2 : 0), po = x.posOf(x.opener), charts = s.charts && x.n === 6;
+      const lvl = Math.max(x.raises, x.call >= 60 ? 3 : x.call >= 24 ? 2 : 0), po = x.posOf(x.opener), charts = s.charts && x.n > 2;
       if (lvl === 0) {
         if (charts && Ch.open[x.pos]) [R, C] = chartProbs('open', x.pos); else R = flags(s.open[x.pos] || s.open.BTN || '');
         if (s.limp && x.pos !== 'BB') C = flags(s.limp);

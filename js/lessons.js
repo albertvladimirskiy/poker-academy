@@ -34,7 +34,7 @@ PA.def('lessons', function (PA) {
     <li><b>Side pots:</b> you can only win from each opponent as much as you put in yourself.</li>
     <li><b>Big blind option:</b> if nobody raises, the big blind may still raise.</li></ul>`,
   () => `<p>Three players are all in: Ana for 20bb, Ben for 50bb and Cy for 80bb.</p><ul><li>Main pot: 3 × 20 = <b>60bb</b>. All three can win it.</li><li>Side pot: 2 × 30 = <b>60bb</b>. Only Ben and Cy can win it.</li><li>Cy's last 30bb has nobody to call it, so it goes back to Cy.</li></ul><p>If Ana has the best hand, she wins only the main pot. Ben and Cy then compare hands for the side pot.</p>`,
-  'q:b1', ['need'], () => [
+  'minraise', ['minraise', 'mainpot'], () => [
     Q('b1', 'The flop bet is 6bb. What is the smallest legal raise (stacks are deep)?', ['Raise to 12bb', 'Raise to 7bb', 'Raise to 18bb', 'Raise to 9bb'], 'A raise must add at least the last bet: 6 + 6 = 12bb.', F),
     Q('b2', 'A player bets 10bb and the next player raises to 25bb. What is the smallest re-raise?', ['To 40bb', 'To 35bb', 'To 50bb', 'To 26bb'], 'The last raise added 15bb, so the next must add at least 15bb: 25 + 15 = 40bb.', F),
     Q('b3', 'You are all in for 30bb. Two opponents each put in 70bb. How big is the pot you can win, with your own chips included?', ['90bb', '170bb', '30bb', '140bb'], 'You match 30bb from each player: 3 × 30 = 90bb. The rest is a side pot between the other two.', F),
@@ -48,7 +48,7 @@ PA.def('lessons', function (PA) {
     <p>So the closer you are to the button, the more hands you can play. Early seats need stronger hands because more players can still wake up with something better.</p>`,
   () => { const n = p => { let k = 0; for (const x of Object.entries(PA.charts.table('open', p))) k += E.CLASS_COMBOS[x[0]].length * (x[1].length > 1 ? 0.5 : 1); return pct(k / 1326); };
     return `<p>Here is how much of all starting hands our simplified charts open from each seat, counting close hands as half:</p><table><tr><th>UTG</th><th>HJ</th><th>CO</th><th>BTN</th></tr><tr><td>${n('UTG')}</td><td>${n('HJ')}</td><td>${n('CO')}</td><td>${n('BTN')}</td></tr></table><p>The button plays far more hands than UTG with the same cards available. The seat is the only difference.</p>`; },
-  'q:p1', ['open'], () => [
+  'order', ['order'], () => [
     Q('p1', 'Which seat acts last on the flop, turn and river if everyone is still in?', ['Button', 'Big blind', 'UTG', 'Cutoff'], 'The button acts last on every round after the flop.', F),
     Q('p2', 'Who acts first after the flop when all six players are in?', ['Small blind', 'UTG', 'Button', 'Big blind'], 'Action starts with the first active player to the left of the button, which is the small blind.', F),
     Q('p3', 'You call a cutoff raise from the big blind. Who has position after the flop?', ['The cutoff', 'You', 'Nobody'], 'The big blind acts before the cutoff on every later round.', F),
@@ -86,7 +86,7 @@ PA.def('lessons', function (PA) {
 
   lesson('vs3bet', 'Facing a 3-bet', `
     <p>You opened and someone re-raised. Most of your opening range now folds, and that is fine. You only need to continue often enough that they cannot profit with any two cards.</p>
-    <ul><li><b>4-bet for value</b> with your best hands: AA, KK, and usually QQ and AK against wider 3-bettors.</li>
+    <ul><li><b>4-bet for value</b> with your best hands: AA, KK and AK suited. QQ and AK offsuit can 4-bet or call.</li>
     <li><b>Call</b> with strong hands that play well: JJ to 99, AQ suited, KQ suited, especially in position.</li>
     <li><b>Fold</b> weak offsuit hands without regret: KJo, ATo, QJo.</li></ul>
     <p>Your opponent matters a lot. If a very tight player 3-bets, folding JJ or AQ can be right. If a very aggressive player does, continue wider. Our charts assume an average opponent and do not adjust for you.</p>`,
@@ -174,7 +174,7 @@ PA.def('lessons', function (PA) {
     <p>Check more often when the board is low and connected, such as 8-7-6, which tends to help the caller. Also check medium hands that hate being raised.</p>
     <p>Match your size to your goal. A small bet of about a third of the pot needs few folds. Larger bets suit wet boards, where draws should pay.</p>`,
   () => { const s = O.bluffNeed(6, 2), l = O.bluffNeed(6, 6); return `<p>You raise, one player calls, and the pot is 6bb. You miss the flop.</p><p>A 2bb c-bet needs ${pct(s)} folds to break even with no equity. A 6bb c-bet needs ${pct(l)}. On a dry board many opponents fold about as often to the small bet, so the small one risks less for the same result.</p>`; },
-  'q:c1', ['cbet'], () => [
+  'cbet', ['cbet'], () => [
     Q('c1', 'You raised preflop from the button and the big blind called. Which flop is usually best for a c-bet with a missed hand?', ['K-7-2, three suits', '8-7-6, two hearts', '9-8-7, all one suit'], 'The dry king-high board fits the raiser and gives the caller few draws.'),
     Q('c2', 'You raise, three players call, and you miss the flop. What should you usually do?', ['Check', 'Bet small, someone might fold', 'Bet the pot'], 'All three must fold for a bluff to work, and one of them often has something.'),
     Q('c3', 'You c-bet a third of the pot as a pure bluff. How often must they fold for you to break even?', ['25%', '33%', '50%', '67%'], 'One third ÷ (1 + one third) = 25%.', F),
@@ -197,10 +197,10 @@ PA.def('lessons', function (PA) {
     <ul><li><b>Semi-bluff</b> with draws on the flop and turn. You win when they fold and sometimes when they call.</li>
     <li>On the river, bluff with hands that have no showdown value. A medium pair prefers to check.</li>
     <li>Good bluffs hold <b>blockers</b> to the hands that would call.</li>
-    <li>Do not bluff players who do not fold. Against a loose-passive caller, wait for a hand.</li></ul>`,
+    <li>Do not bluff players who do not fold. A loose-passive player calls with any pair, so bluff them only when they probably have nothing at all.</li></ul>`,
   () => { const a = O.evBet(20, 10, 0.4, 0), b = O.evBet(20, 10, 0.4, 0.2); return `<p>Pot 20bb, you bet 10bb, and they fold 40% of the time.</p><p>With no equity: 40% × 20 − 60% × 10 = <b>${bb(a)}</b>. With 20% equity when called and no more betting: <b>${bb(b)}</b>. Those extra outs are why draws make better bluffs than nothing at all.</p>`; },
   'bluffneed', ['bluffneed', 'evbluff', 'bluff'], () => [
-    Q('f1', 'Which opponent is the worst target for a bluff?', ['A loose-passive player who calls with any pair', 'A tight player who folds to pressure', 'A thoughtful regular'], 'A bluff earns only when they fold.'),
+    Q('f1', 'Which opponent is the worst target for a bluff?', ['A loose-passive player who calls with any pair, when the board gave them one', 'A tight player who folds to pressure', 'A thoughtful regular'], 'A bluff earns only when they fold.'),
     Q('f2', 'What makes a semi-bluff better than a pure bluff?', ['You can still win when called', 'It is always called', 'It costs nothing'], 'The equity you hold when called lowers the number of folds you need.', F),
     Q('f3', 'You reach the river in position with a medium pair and it is checked to you. Why is turning it into a bluff usually poor?', ['It can win at showdown by checking', 'Pairs cannot bluff', 'The bet would be too small'], 'Worse hands fold and better hands call. Checking keeps the value it has.'),
     Q('f4', 'You bluff the size of the pot. How often must they fold for you to break even with no equity?', ['50%', '33%', '67%', '25%'], 'Risk 1 to win 1: 1 ÷ 2 = 50%.', F)]);
@@ -233,9 +233,9 @@ PA.def('lessons', function (PA) {
   const byId = id => list.find(l => l.id === id);
   // Five questions: a mix of written ones and generated ones. Four of five (80%) passes.
   const CHECK = 5, PASS = 0.8;
-  function check(id, r = Math.random) {
-    const l = byId(id), gens = l.drills.filter(d => PA.quiz.G[d] && id === (PA.quiz.G[d].topic)), nS = gens.length ? 3 : CHECK;
-    const out = E.shuffle(l.statics.slice(), r).slice(0, nS).map(q => ({ g: 's', id: q, o: Math.floor(r() * 1e6) }));
+  function check(id, r = Math.random, avoid = []) { // avoid = written questions seen in the last check
+    const l = byId(id), gens = l.drills.filter(d => PA.quiz.G[d] && id === (PA.quiz.G[d].topic)), nS = gens.length ? 2 : CHECK, pool = E.shuffle(l.statics.slice(), r);
+    const out = [...pool.filter(x => !avoid.includes(x)), ...pool.filter(x => avoid.includes(x))].slice(0, nS).map(q => ({ g: 's', id: q, o: Math.floor(r() * 1e6) }));
     for (let i = 0; out.length < CHECK; i++) { let s, q, t = 0; do { s = PA.quiz.make(gens[i % gens.length], r); q = PA.quiz.build(s); } while ((q.status !== 'clear' || out.some(o => JSON.stringify(o) === JSON.stringify(s))) && ++t < 500); out.push(s); }
     return E.shuffle(out, r);
   }

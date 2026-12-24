@@ -12,7 +12,8 @@ PA.def('quiz', function (PA) {
   const list = cs => cs.map(c => E.RANKS[c >> 2] + E.SYM[c & 3]).join(' ');
   const until = (f, r) => { for (let i = 0; i < 5000; i++) { const x = f(r); if (x) return x; } throw new Error('generator found nothing'); };
   const inRange = (x, a, b) => { if (typeof x !== 'number' || !(x >= a && x <= b)) throw new Error('Bad question data'); return x; };
-  const number = (q, answer, tol, unit) => ({ ...q, type: 'number', answer, tol, unit });
+  // sign: 1 = an answer on the wrong side of zero is wrong even if it is close; 2 = zero is wrong too.
+  const number = (q, answer, tol, unit, sign = 0) => ({ ...q, type: 'number', answer, tol, unit, sign });
   const choice = (q, choices, accept, status = 'clear') => ({ ...q, type: 'choice', choices: choices.map(c => Array.isArray(c) ? { id: c[0], label: c[1] } : { id: c, label: c }), accept, status });
   const known = (h, n) => { const c = C(h); if (n && c.length !== n) throw new Error('Bad question data'); return c; };
   const distinct = (...a) => { if (new Set(a.flat()).size !== a.flat().length) throw new Error('Duplicate cards'); };
@@ -32,6 +33,19 @@ PA.def('quiz', function (PA) {
     [['A', 'Hand A'], ['B', 'Hand B'], ['split', 'Split pot']], [w]);
   });
 
+  def('minraise', 'betting', 'Smallest legal raise', r => { const B = int(2, 12, r), R = B * 2 + int(0, 10, r); return { B, R }; }, s => { inRange(s.B, 0.5, 500); inRange(s.R, 2 * s.B, 2000); const x = 2 * s.R - s.B;
+    return number({ prompt: `Flop, deep stacks. A player bets ${bb(s.B)} and the next raises to ${bb(s.R)}. What is the smallest total you can re-raise to, in bb?`, hint: 'How much did the last raise add? You must add at least that much again.',
+      facts: [`The raise added ${n1(s.R)} − ${n1(s.B)} = ${bb(s.R - s.B)}. So the next must be at least ${n1(s.R)} + ${n1(s.R - s.B)} = ${bb(x)}.`] }, x, 0, 'bb'); });
+  def('mainpot', 'betting', 'What can you win?', r => ({ a: int(4, 40, r), n: int(2, 4, r), f: int(0, 4, r) }), s => { inRange(s.a, 1, 500); inRange(s.n, 1, 5); inRange(s.f, 0, s.a); const x = s.a * (s.n + 1) + s.f;
+    return number({ prompt: `You are all in for ${bb(s.a)}. ${s.n} opponents cover you and put in more.${s.f ? ` Another player put in ${bb(s.f)} and folded.` : ''} How big is the pot you can win, your own chips included?`, hint: 'You can win only as much from each player as you put in yourself. Folded chips stay in.',
+      facts: [`${s.n + 1} × ${n1(s.a)}${s.f ? ` + ${n1(s.f)}` : ''} = ${bb(x)}. Everything above that is a side pot you cannot win.`] }, x, 0, 'bb'); });
+  const PRE = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], POST = ['SB', 'BB', 'UTG', 'HJ', 'CO', 'BTN'];
+  def('order', 'position', 'Who acts when', r => { const n = int(3, 4, r), left = PRE.slice(), seats = []; while (seats.length < n) seats.push(left.splice(Math.floor(r() * left.length), 1)[0]); return { seats: PRE.filter(p => seats.includes(p)), st: pick(['preflop', 'flop', 'flop', 'turn', 'river'], r), end: pick(['first', 'last'], r) }; }, s => {
+    if (!Array.isArray(s.seats) || s.seats.length < 2 || !s.seats.every(p => PRE.includes(p)) || !['preflop', 'flop', 'turn', 'river'].includes(s.st) || !['first', 'last'].includes(s.end)) throw new Error('Bad question data');
+    const line = (s.st === 'preflop' ? PRE : POST).filter(p => s.seats.includes(p)), x = s.end === 'first' ? line[0] : line[line.length - 1];
+    return choice({ prompt: `${s.st === 'preflop' ? 'Preflop, everyone else is out before the action starts. These players remain' : `These players see the ${s.st}`}: ${PRE.filter(p => s.seats.includes(p)).join(', ')}. Who acts ${s.end}${s.st === 'preflop' ? ', if nobody raises' : ''}?`, hint: s.st === 'preflop' ? 'Preflop starts left of the big blind.' : 'After the flop, start at the small blind and go round to the button.', facts: [`Order: ${line.join(', then ')}.`] }, s.seats, [x]);
+  });
+
   // ----- odds, EV, outs -----
   const bets = [[10, 5], [12, 6], [12, 4], [20, 10], [20, 15], [30, 10], [30, 20], [40, 40], [24, 16], [15, 5], [18, 12], [50, 25], [16, 16], [10, 15], [20, 30], [60, 20], [36, 27]];
   const PB = r => { const [P, B] = pick(bets, r); return { P, B }; };
@@ -41,13 +55,13 @@ PA.def('quiz', function (PA) {
       facts: [`${n1(s.B)} ÷ (${n1(s.P)} + ${n1(s.B)} + ${n1(s.B)}) = ${pct(x)}.`] }, x * 100, 1, '%'); });
   def('evcall', 'ev', 'EV of a call', r => ({ ...PB(r), eq: int(4, 14, r) * 5 }), s => { chk(s); inRange(s.eq, 0, 100); const t = s.P + s.B, x = O.evCall(t, s.B, s.eq / 100);
     return number({ prompt: `The pot is ${bb(s.P)} and your opponent bets ${bb(s.B)} all in. You have ${s.eq}% equity. What is the EV of calling, in bb?`, hint: 'Equity × (what is out there now) − (1 − equity) × your call.',
-      facts: [`${s.eq}% × ${n1(t)} − ${100 - s.eq}% × ${n1(s.B)} = ${bb(x)}.`, `You needed ${pct(O.need(t, s.B))}, so calling ${x > 1e-9 ? 'makes' : x < -1e-9 ? 'loses' : 'breaks even, compared with'} ${Math.abs(x) < 1e-9 ? 'folding' : 'money compared with folding'}.`] }, x, 0.5, 'bb'); });
+      facts: [`${s.eq}% × ${n1(t)} − ${100 - s.eq}% × ${n1(s.B)} = ${bb(x)}.`, `You needed ${pct(O.need(t, s.B))}, so calling ${x > 1e-9 ? 'makes' : x < -1e-9 ? 'loses' : 'breaks even, compared with'} ${Math.abs(x) < 1e-9 ? 'folding' : 'money compared with folding'}.`] }, x, 0.5, 'bb', 1); });
   def('bluffneed', 'bluff', 'Folds a bluff needs', PB, s => { chk(s); const x = O.bluffNeed(s.P, s.B);
     return number({ prompt: `The pot is ${bb(s.P)}. You bluff ${bb(s.B)} with a hand that never wins if called. How often must your opponent fold for you to break even?`, hint: 'Risk divided by risk plus reward.',
       facts: [`${n1(s.B)} ÷ (${n1(s.P)} + ${n1(s.B)}) = ${pct(x)}.`, `If they defend more than ${pct(1 - x)} of the time (often called the minimum defence frequency), this bluff loses money.`] }, x * 100, 1, '%'); });
   def('evbluff', 'bluff', 'EV of a bluff', r => ({ ...PB(r), f: int(4, 14, r) * 5 }), s => { chk(s); inRange(s.f, 0, 100); const x = O.evBet(s.P, s.B, s.f / 100, 0);
     return number({ prompt: `The pot is ${bb(s.P)}. You bluff ${bb(s.B)} with no chance if called. You expect a fold ${s.f}% of the time. What is the EV in bb?`, hint: 'Fold% × pot − call% × bet.',
-      facts: [`${s.f}% × ${n1(s.P)} − ${100 - s.f}% × ${n1(s.B)} = ${bb(x)}.`, `Break-even was ${pct(O.bluffNeed(s.P, s.B))} folds.`] }, x, 0.5, 'bb'); });
+      facts: [`${s.f}% × ${n1(s.P)} − ${100 - s.f}% × ${n1(s.B)} = ${bb(x)}.`, `Break-even was ${pct(O.bluffNeed(s.P, s.B))} folds.`] }, x, 0.5, 'bb', 1); });
   const drawSpot = (n, r) => until(() => { const d = deal(2 + n, r), h = d.slice(0, 2), b = d.slice(2); if (E.category(E.evaluate(h, b)) > 1) return 0; const o = E.drawOuts(h, b).all.length; return o >= 4 && (o !== 9 && o !== 4 || r() < 0.4) && { h: S(h), b: S(b) }; }, r);
   def('outs', 'outs', 'Count your outs', r => drawSpot(r() < 0.7 ? 3 : 4, r), s => { const h = known(s.h, 2), b = known(s.b); distinct(h, b); if (b.length < 3 || b.length > 4) throw new Error('Bad board'); const o = E.drawOuts(h, b);
     const both = o.flush.filter(c => o.straight.includes(c));
@@ -68,10 +82,10 @@ PA.def('quiz', function (PA) {
   }, r), s => { chk(s); const h = known(s.h, 2), v = known(s.v, 2), b = known(s.b); distinct(h, v, b); if (b.length < 3) throw new Error('Bad board'); const eq = E.equityExact(h, v, b).eq, t = s.P + s.B, need = O.need(t, s.B), ev = O.evCall(t, s.B, eq);
     return choice({ prompt: `The pot is ${bb(s.P)}. Your opponent goes all in for ${bb(s.B)} and flashes their hand. Call or fold?`, show: [['Your hand', h], ['Opponent', v], ['Board', b]], hint: `You need ${pct(need)}. Count your outs and use the rule of ${b.length === 3 ? '4' : '2'}.`,
       facts: [`Price: ${n1(s.B)} ÷ ${n1(t + s.B)} = ${pct(need)} needed.`, `Your exact equity is ${pct(eq)} (every remaining board counted).`, `Calling is worth ${bb(ev)}; folding is worth 0.`] }, [['call', 'Call'], ['fold', 'Fold']], [ev > 0 ? 'call' : 'fold'], Math.abs(eq - need) < 0.01 ? 'opinion' : 'clear'); });
-  def('implied', 'implied', 'Implied odds', r => ({ ...PB(r), o: pick([4, 8, 9], r) }), s => { chk(s); inRange(s.o, 1, 21); const t = s.P + s.B, eq = s.o / 46, x = O.impliedExtra(t, s.B, eq), d = O.need(t, s.B);
-    return number({ prompt: `Turn. The pot is ${bb(s.P)} and your opponent bets ${bb(s.B)}. You have ${s.o} clean outs (of 46 unseen cards). How many extra bb must you win on the river, on average when you hit, to break even? Answer 0 if the direct price is already enough.`, hint: 'Find the total you must win: call × (46 − outs) ÷ outs. Subtract what is already in the middle.',
-      facts: [`Direct price: you need ${pct(d)} and hit ${pct(eq)}.`, `Total needed when you hit: ${n1(s.B)} × ${46 - s.o} ÷ ${s.o} = ${bb(s.B * (46 - s.o) / s.o)}. Already there: ${bb(t)}.`, x ? `Extra needed: ${bb(x)}.` : 'The pot already covers it, so extra needed is 0.'],
-      advice: ['Whether you can really win that much depends on stacks behind, how hidden your draw is, and how willing this opponent is to pay.'] }, x, Math.max(1, x * 0.05), 'bb'); });
+  def('implied', 'implied', 'Implied odds', r => until(() => { const s = { ...PB(r), o: pick([4, 8, 9], r) }; s.S = Math.max(s.B * 2, 100 - Math.round(s.P / 2) - s.B); return O.impliedExtra(s.P + s.B, s.B, s.o / 46) <= s.S * 1.2 && s; }, r), s => { chk(s); inRange(s.o, 1, 21); if (s.S !== undefined) inRange(s.S, 0, 1000); const t = s.P + s.B, eq = s.o / 46, x = O.impliedExtra(t, s.B, eq), d = O.need(t, s.B);
+    return number({ prompt: `Turn. The pot is ${bb(s.P)} and your opponent bets ${bb(s.B)}${s.S ? `, with ${bb(s.S)} left behind after that` : ''}. You have ${s.o} clean outs (of 46 unseen cards). How many extra bb must you win on the river, on average when you hit, to break even? Answer 0 if the direct price is already enough.`, hint: 'Find the total you must win: call × (46 − outs) ÷ outs. Subtract what is already in the middle.',
+      facts: [`Direct price: you need ${pct(d)} and hit ${pct(eq)}.`, `Total needed when you hit: ${n1(s.B)} × ${46 - s.o} ÷ ${s.o} = ${bb(s.B * (46 - s.o) / s.o)}. Already there: ${bb(t)}.`, x ? `Extra needed: ${bb(x)}.` : 'The pot already covers it, so extra needed is 0.', x && s.S ? (x > s.S ? `Only ${bb(s.S)} is left, so even winning everything is not enough. Fold.` : `That is ${pct(x / s.S)} of the ${bb(s.S)} left behind.`) : ''],
+      advice: ['Whether you can really win that much depends on stacks behind, how hidden your draw is, and how willing this opponent is to pay.'] }, x, Math.max(1, x * 0.05), 'bb', 2); });
 
   // ----- ranges and Bayes -----
   def('combos', 'ranges', 'Count combos', r => until(() => { const d = deal(5, r), t = pick(['AA', 'KK', 'QQ', 'AK', 'AKs', 'AQ', 'KQ', 'KQo', 'AQs', 'JJ', 'QQ+', 'AK, QQ+', 'AQ+', 'TT+', 'KK+, AK'], r), k = E.parseRange(t); return E.live(k, d).length < k.length && { t, h: S(d.slice(0, 2)), b: S(d.slice(2)) }; }, r), s => {
@@ -106,7 +120,8 @@ PA.def('quiz', function (PA) {
   // Prefer hands near the edge of the chart; 72o teaches nothing after the first time.
   function edgeHand(kind, key, r, only) {
     const t = Ch.table(kind, key), pool = E.CLASSES.filter(c => !only || only[c]);
-    const inside = pool.filter(c => t[c]), near = pool.filter(c => { if (t[c]) return false; const i = grid(c); return [i - 1, i + 1, i - 13, i + 13].some(j => E.CLASSES[j] && t[E.CLASSES[j]]); });
+    const inside0 = pool.filter(c => t[c]), near = pool.filter(c => { if (t[c]) return false; const i = grid(c); return [i - 1, i + 1, i - 13, i + 13].some(j => E.CLASSES[j] && t[E.CLASSES[j]]); });
+    const every = kind === 'open' ? 2 : 3, inside = inside0.filter(c => t[c].length < every); // skip hands where every answer is accepted
     const from = r() < 0.55 ? inside : near.length && r() < 0.85 ? near : pool.filter(c => !t[c]);
     return pick(from.length ? from : inside, r);
   }
@@ -114,7 +129,7 @@ PA.def('quiz', function (PA) {
   function chartQ(kind, key, cls, q) {
     const acc = Ch.actions(kind, key, cls), mixed = acc.length > 1, label = acc.map(a => names(kind, a)).join(' or ');
     return choice({ ...q, chart: { kind, key, cls }, status: mixed ? 'mixed' : 'clear', facts: q.facts || [],
-      advice: [mixed ? `The simplified chart marks ${cls} as close here: ${label} are both fine. Which is better depends on the table.` : `The simplified chart says ${label} with ${cls} here.`, q.why || ''] },
+      advice: [mixed ? `The simplified chart marks ${cls} as close here: ${label} are all fine. Which is better depends on the table.` : `The simplified chart says ${label} with ${cls} here.`, q.why || ''] },
     kind === 'open' ? [['raise', 'Raise'], ['fold', 'Fold']] : [['fold', 'Fold'], ['call', 'Call'], ['raise', kind === 'vsOpen' ? '3-bet' : '4-bet']], acc, mixed ? 'mixed' : 'clear');
   }
   const cls2 = s => { const h = known(s.h, 2); return [h, E.classOf(h[0], h[1])]; };
@@ -140,7 +155,7 @@ PA.def('quiz', function (PA) {
     const q = g.build(spec); return { topic: g.topic, status: 'clear', advice: [], show: [], ...q, facts: (q.facts || []).filter(Boolean), advice: (q.advice || []).filter(Boolean), spec };
   }
   function grade(q, a) {
-    if (q.type === 'number') { const good = typeof a === 'number' && isFinite(a) && Math.abs(a - q.answer) <= q.tol + 1e-9; return { ok: good, verdict: good ? 'Correct' : 'Not quite', answer: n1(q.answer) + (q.unit === '%' ? '%' : ' ' + q.unit) }; }
+    if (q.type === 'number') { const side = q.sign && Math.abs(q.answer) > 0.05 && (a * q.answer < 0 || (q.sign === 2 && a === 0)), good = typeof a === 'number' && isFinite(a) && !side && Math.abs(a - q.answer) <= q.tol + 1e-9; return { ok: good, verdict: good ? 'Correct' : 'Not quite', answer: n1(q.answer) + (q.unit === '%' ? '%' : ' ' + q.unit) }; }
     if (q.analysis) { // postflop spots use the coach's own grade, so drills and table never disagree
       const o = q.analysis.options.find(x => x.id === a), v = PA.coach.grade(q.analysis, o); return { ok: v.ok, verdict: v.title, answer: q.accept.map(i => q.choices.find(c => c.id === i).label).join(' or ') };
     }

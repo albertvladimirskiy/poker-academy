@@ -76,12 +76,14 @@
       ${done ? `<div aria-live="polite">${verdict(done.ok, done.verdict + (done.ok === true && q.type === 'choice' && !q.analysis ? '' : `. Answer: ${done.answer}`))}${sayAll(q)}${q.analysis ? evTable(q.analysis) : ''}${q.chart ? `<p><a href="#charts/${q.chart.kind}/${q.chart.key}/${q.chart.cls}">See this chart</a></p>` : ''}</div>` : ''}${foot}`;
     return sp ? `<div class="play drill"><div>${tableHTML(q.spot, sp)}${body}</div><div><h3>So far</h3>${logHTML(q.spot, sp)}${rangesHTML(q.analysis, !done)}</div></div>` : body;
   }
+  // 0,125 and 33,333 with a decimal comma: "1,000" is also read as 1, and the reading that fits the question counts.
+  const comma = s => { const m = /^\s*([+\-−]?\d{1,3}),(\d{3})\s*(bb|%)?\s*$/i.exec(s); return m ? parseFloat(m[1].replace('−', '-') + '.' + m[2]) : NaN; };
   const showHint = x => { const i = view.querySelector('input[name=n]'); x.hint = true; if (i) x.draft = i.value; };
   const readNumber = s => { const t = String(s).trim().replace(/[−–]/g, '-').replace(/(bb|%|outs?|combos?)$/i, '').trim().replace(/^([+-]?\d{1,3}(,\d{3})+)(?=\.|$)/, x => x.replace(/,/g, '')).replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN; };
   // Returns true if the answer was accepted for grading.
   function answer(x, v, src, review) {
     if (!x || x.res) return false; let val = v;
-    if (x.q.type === 'number') { val = readNumber(v); if (!isFinite(val)) { toast('Type a number, for example 33 or 2.5'); return false; } }
+    if (x.q.type === 'number') { val = readNumber(v); if (!isFinite(val)) { toast('Type a number, for example 33 or 2.5'); return false; } const alt = comma(v); if (isFinite(alt) && (x.q.unit === '%' || Math.abs(alt - x.q.answer) < Math.abs(val - x.q.answer))) val = alt; }
     x.ans = v; x.res = Z.grade(x.q, val); S.record(x.q.topic, src, x.res.ok);
     if (x.res.ok === false) S.miss(x.q.spec); else if (review) S.reviewed(x.q.spec, true); return true;
   }
@@ -91,7 +93,7 @@
   let page = 'learn', args = [], ctl = null, token = 0;
   const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
   function route() {
-    const [p, ...a] = decodeURIComponent(location.hash.slice(1)).split('/'); page = Object.hasOwn(PAGES, p) ? p : 'learn'; args = a; token++;
+    let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch { /* malformed address: go to the first page */ } const [p, ...a] = h.split('/'); page = Object.hasOwn(PAGES, p) ? p : 'learn'; args = a; token++;
     $('#nav').innerHTML = Object.entries(PAGES).map(([k, t]) => `<a href="#${k}"${k === page ? ' aria-current="page"' : ''}>${t}</a>`).join('');
     document.title = PAGES[page] + ' · Poker Academy'; ctl = views[page]; Promise.resolve(ctl.open(...a)).catch(fail); window.scrollTo(0, 0);
   }
@@ -102,7 +104,7 @@
 
   // ---------- learn ----------
   views.learn = (() => {
-    let les = null, mode = 'list', x = null, chk = null;
+    let les = null, mode = 'list', x = null, chk = null; const seenQ = {};
     const list = () => {
       const st = S.state, nx = L.next(st), n = L.list.filter(l => (st.lessons[l.id] || {}).passed).length;
       paint(`<div class="read"><h1>Your path</h1><p class="soft">${n} of ${L.list.length} lessons passed. Pass each mastery check with 4 of 5 to unlock the next lesson. If you know a topic already, go straight to its check.</p>
@@ -127,10 +129,10 @@
       if (++chk.i < chk.specs.length) return load(chk.specs[chk.i]);
       const st = S.state.lessons[les.id] || { passed: false, best: 0, tries: 0 }, r = chk.right / chk.specs.length; S.state.lessons[les.id] = { passed: st.passed || r >= L.PASS, best: Math.max(st.best, r), tries: st.tries + 1 }; S.save(); mode = 'result'; show();
     };
-    const ans = v => { if (!x) return; if (answer(x, v, 'lesson') && mode === 'check' && x.res.ok) chk.right++; show(); };
+    const ans = v => { if (!x) return; if (answer(x, v, 'lesson') && mode === 'check' && x.res.ok !== false) chk.right++; show(); };
     return { open: id => { mode = 'list'; return id ? openLesson(id) : list(); },
       act: { lesson: v => go('learn/' + v), list: () => go('learn'), choose: ans, hint: () => { if (x && !x.res) { showHint(x); show(); } }, again: () => load(L.practice(les.id)),
-        check: async () => { if (mode !== 'read') return; mode = 'check'; x = chk = null; loading('Preparing five questions…'); const t = token, specs = await run('lessons.check', les.id); if (t !== token) return; chk = { specs, i: 0, right: 0 }; await load(specs[0]); }, next },
+        check: async () => { if (mode !== 'read') return; mode = 'check'; x = chk = null; loading('Preparing five questions…'); const t = token, specs = await run('lessons.check', les.id, undefined, seenQ[les.id]); if (t !== token) return; seenQ[les.id] = specs.filter(s => s.g === 's').map(s => s.id); chk = { specs, i: 0, right: 0 }; await load(specs[0]); }, next },
       submit: ans, peek: () => x && x.q,
       key: k => { if (mode === 'list') { if (k === 'Enter') { const n = L.next(S.state); if (n) go('learn/' + n.id); } return; }
         if (mode === 'result' || !x) return; if (/^[1-9]$/.test(k) && !x.res && x.q.type === 'choice' && x.q.choices[k - 1]) return ans(x.q.choices[k - 1].id); if (k === 'h') return this_('hint'); if (mode === 'read') { if (k === 'n' && x.res) return this_('again'); if (k === 'm') return this_('check'); } if (mode === 'check' && k === 'Enter' && x.res) return next(); } };
@@ -140,8 +142,8 @@
   // ---------- drills ----------
   views.drills = (() => {
     let mode = 'mix', x = null, streak = 0, review = false;
-    const SETS = [['Preflop', ['open', 'vsopen', 'vs3bet']], ['Postflop', ['cbet', 'value', 'bluff', 'river', 'multiway']], ['Math', ['need', 'evcall', 'allin', 'implied', 'bluffneed', 'evbluff', 'thin', 'allfold', 'swing']], ['Reading', ['outs', 'outsvs', 'hit', 'combos', 'rangeeq', 'bayes', 'winner']]];
-    const all = SETS.flatMap(s => s[1]), mixW = [...SETS[0][1], ...SETS[1][1], 'need', 'evcall', 'allin', 'outs', 'outsvs', 'combos', 'bayes', 'rangeeq', 'implied'];
+    const SETS = [['Rules', ['winner', 'minraise', 'mainpot', 'order']], ['Preflop', ['open', 'vsopen', 'vs3bet']], ['Postflop', ['cbet', 'value', 'bluff', 'river', 'multiway']], ['Math', ['need', 'evcall', 'allin', 'implied', 'bluffneed', 'evbluff', 'thin', 'allfold', 'swing']], ['Reading', ['outs', 'outsvs', 'hit', 'combos', 'rangeeq', 'bayes']]];
+    const all = SETS.flatMap(s => s[1]), mixW = [...SETS[1][1], ...SETS[2][1], 'need', 'evcall', 'allin', 'outs', 'outsvs', 'combos', 'bayes', 'rangeeq', 'implied'];
     const head = () => { const due = S.due().length, chip = (id, t) => `<button data-act="mode" data-v="${id}" aria-pressed="${mode === id}">${t}</button>`;
       return `<div class="chips"><h1>Drills</h1>${chip('mix', 'Mixed practice')}${chip('review', `Reviews due (${due})`)}<label class="soft">One skill <select data-set="mode"><option value="">Choose…</option>${SETS.map(([n, g]) => `<optgroup label="${n}">${g.map(id => `<option value="${id}" ${id === mode ? 'selected' : ''}>${Z.G[id].name}</option>`).join('')}</optgroup>`).join('')}</select></label></div>`; };
     const show = () => {
@@ -153,7 +155,7 @@
       const t = ++token, due = S.due(); x = null; review = false; let spec;
       if (mode === 'review' || due.length) { if (!due.length) { x = null; return show(); } spec = due[0].spec; review = true; }
       loading('Finding a spot…'); if (!spec) spec = await run('quiz.make', mode === 'mix' ? Z.pick(mixW, Math.random) : mode);
-      if (t !== token) return; const q = await build(spec); if (t !== token) return; x = { q }; show();
+      if (t !== token) return; let q; try { q = await build(spec); } catch (e) { if (!review) throw e; S.drop(spec); return next(); } if (t !== token) return; x = { q }; show();
     };
     const ans = v => { if (!x) return; if (answer(x, v, 'drill', review)) streak = x.res.ok === false ? 0 : streak + 1; show(); };
     return { open: m => { if (m && (all.includes(m) || m === 'review' || m === 'mix')) mode = m; return next(); }, set: (k, e) => { if (e.value) go('drills/' + e.value); }, act: { mode: v => go('drills/' + v), choose: ans, next: () => x && !x.res ? undefined : next(), hint: () => { if (x && !x.res) { showHint(x); show(); } } }, submit: ans, peek: () => x && x.q,
@@ -170,9 +172,10 @@
       h = { stacks, button, deck: E.shuffle(E.deck()).slice(0, 17), styles: seatStyles, hero, actions: [] }; g = new Hand(h); mem = B.memory(); an = fb = null; hint = busy = paused = false; step();
     }
     function push(a) { B.remember(mem, g, g.toAct, a); g.act(a); h.actions.push(a); }
+    function finish() { if (h.saved) return; h.saved = true; stacks = g.stacks.slice(); net += g.result.net[hero]; played++; S.state.hands.push({ ...pack(h), t: Date.now() }); if (S.state.hands.length > 60) S.state.hands.shift(); S.save(); }
     function step() {
       clearTimeout(timer); if (page !== 'table') return;
-      if (g.done) { if (!h.saved) { h.saved = true; stacks = g.stacks.slice(); net += g.result.net[hero]; played++; S.state.hands.push({ ...pack(h), t: Date.now() }); if (S.state.hands.length > 60) S.state.hands.shift(); S.save(); } return show(); }
+      if (g.done) { finish(); return show(); }
       if (g.toAct === hero) { const P = presets(); const oop = g.raises && B.POSTFLOP.indexOf(g.pos(hero)) < B.POSTFLOP.indexOf(g.pos(mem.last)), d = g.street ? 1 : g.raises ? (oop ? 1 : 0) : g.pos(hero) === 'SB' ? 1 : 0; to = P[d] ? P[d][1] : g.legal().minTo; an = null; const me = h, n = h.actions.length; show(); run('coach.analyze', pack(h)).then(r => { if (h === me && h.actions.length === n) { an = r; if (hint) show(); } }).catch(oops); return; }
       show(); timer = setTimeout(() => { if (page !== 'table' || g.done || g.toAct === hero) return; push(B.decide(h.styles[g.toAct], g, g.toAct, mem)); step(); }, g.folded[hero] ? S.state.settings.speed / 4 : S.state.settings.speed);
     }
@@ -213,7 +216,7 @@
     const mine = () => g && !g.done && !paused && !busy && g.toAct === hero;
     const acts = { deal: () => { if (g.done) deal(); }, go: () => { if (paused) { paused = false; step(); } }, fold: () => { if (mine() && g.legal().canFold) act({ type: 'fold' }); }, call: () => { if (mine()) act({ type: g.legal().canCheck ? 'check' : 'call' }); }, raise: () => { if (mine() && g.legal().canRaise) act({ type: 'raise', to }); }, size: v => { if (mine() && g.legal().canRaise) setTo(+v); },
       hint: () => { if (mine()) { hint = true; show(); } }, review: () => { if (g.done) go('replay/' + (S.state.hands.length - 1)); }, skip: () => { if (g.done || !g.folded[hero]) return; clearTimeout(timer); while (!g.done) push(B.decide(h.styles[g.toAct], g, g.toAct, mem)); paused = false; step(); },
-      seats: () => { if (!g.done && h.actions.length && !confirm('Leave this hand and sit down with new opponents?')) return; seatStyles = null; stacks = null; deal(); } };
+      seats: () => { if (!g.done && h.actions.length) { if (busy || !confirm('Leave this hand? You fold (or check it down if you are all in), the result counts, and new opponents sit down.')) return; clearTimeout(timer); while (!g.done) push(g.toAct === hero ? { type: g.legal().canFold ? 'fold' : 'check' } : B.decide(h.styles[g.toAct], g, g.toAct, mem)); finish(); } seatStyles = null; stacks = null; deal(); } };
     return { open: () => { if (!h) deal(); else if (paused || g.done) show(); else step(); }, act: acts, slide: v => { if (mine()) setTo(+v); },
       key: k => { const p = mine() ? presets() : []; if (k === 'f') acts.fold(); else if (k === 'c') acts.call(); else if (k === 'r') acts.raise(); else if (k === 'h') acts.hint(); else if (/^[1-4]$/.test(k) && p[k - 1]) setTo(p[k - 1][1]); else if (k === 'a' && p.length) setTo(g.legal().maxTo); else if ((k === '+' || k === '=') && p.length) setTo(to + 1); else if (k === '-' && p.length) setTo(to - 1);
         else if (k === 'n') { if (g.done) deal(); else if (g.folded[hero]) acts.skip(); } else if (k === 'p') acts.review(); else if (k === 'Enter' || k === ' ') { if (paused) acts.go(); else if (g.done) deal(); } } };
@@ -267,7 +270,7 @@
         <div class="panel"><h2>Leak report</h2>${r.topics.length ? `<p>${ok} of ${g.length} graded decisions right. Close spots are counted separately and never as mistakes. Topics need 5 graded decisions before they are judged.</p><div class="scroll"><table><tr><th>Topic</th><th>Right</th><th></th><th>Graded</th><th>Close spots</th></tr>${r.topics.map(t => `<tr><td>${t.name}</td><td>${t.enough ? Math.round(t.rate * 100) + '%' : 'too few'}</td><td><div class="bar"><i class="${t.rate < 0.8 ? 'low' : ''}" style="width:${t.enough ? t.rate * 100 : 0}%"></i></div></td><td>${t.graded}</td><td>${t.close}</td></tr>`).join('')}</table></div>${r.patterns.length ? `<h3>Habits at the table</h3><ul>${r.patterns.map(p => `<li>${p.text} (${p.n} times)</li>`).join('')}</ul>` : ''}` : '<p>Nothing yet. Answer some drills or play some hands.</p>'}</div>
         <div class="panel"><h2>Settings</h2><div class="row"><label>Theme <select data-set="theme">${['auto', 'light', 'dark'].map(t => `<option ${s.theme === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Bot speed <select data-set="speed">${[['1000', 'slow'], ['500', 'normal'], ['150', 'fast'], ['0', 'instant']].map(([v, t]) => `<option value="${v}" ${s.speed === +v ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label><input type="checkbox" data-set="pause" ${s.pause ? 'checked' : ''}> Pause after each of my decisions</label></div></div>
         ${syncHTML()}<div class="panel"><h2>Backup</h2><p>${S.saving ? 'Progress is saved on this device.' : '<b>This browser is blocking saved data. Export before you close the page.</b>'} Export a file to keep it safe or move it to another computer.</p><div class="row"><button data-act="export">Export progress</button><label class="btn">Import progress <input type="file" accept="application/json,.json" data-import hidden></label><button class="quiet" data-act="reset">Erase everything</button></div></div>`); };
-    return { open: show, submitKey: async v => { if (await Y.connect(v)) { theme(); show(); toast('This device is syncing'); } }, act: { syncNow: () => Y.run(), syncOff: () => { if (confirm('Stop syncing on this device? Progress stays here and in the gist.')) Y.disconnect(); }, lesson: v => go('learn/' + v), drill: v => go('drills/' + Object.keys(Z.G).find(g => Z.G[g].topic === v)), export: async () => { const file = new File([S.exportText()], 'poker-academy-progress.json', { type: 'application/json' }); if (navigator.standalone && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* cancelled */ } return; } const u = URL.createObjectURL(new Blob([S.exportText()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `poker-academy-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); toast('Progress exported'); },
+    return { open: show, submitKey: async v => { if (await Y.connect(v)) { theme(); show(); toast('This device is syncing'); } }, act: { syncNow: () => Y.run(), syncOff: () => { if (confirm('Stop syncing on this device? Progress stays here and in the gist.')) Y.disconnect(); }, lesson: v => go('learn/' + v), drill: v => go('drills/' + Object.keys(Z.G).find(g => Z.G[g].topic === v) || 'mix'), export: async () => { const file = new File([S.exportText()], 'poker-academy-progress.json', { type: 'application/json' }); if (navigator.standalone && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* cancelled */ } return; } const u = URL.createObjectURL(new Blob([S.exportText()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `poker-academy-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); toast('Progress exported'); },
       reset: () => { if (confirm(`Erase all progress ${Y.on ? 'on every synced device' : 'in this browser'}? This cannot be undone unless you exported a file.`)) { S.reset(Y.on); theme(); show(); toast('Progress erased'); } } },
       key: k => { if (k === 'Enter') { const b = view.querySelector('[data-act=lesson]'); if (b) b.click(); } },
       set: (k, e) => { S.state.settings[k] = k === 'pause' ? e.checked : k === 'speed' ? +e.value : e.value; S.save(); theme(); toast('Saved'); },
@@ -288,7 +291,7 @@
   document.addEventListener('input', e => { if (e.target.matches('[data-slide]') && ctl.slide) ctl.slide(e.target.value); });
   document.addEventListener('change', e => { const t = e.target; if (t.dataset.set && ctl.set) ctl.set(t.dataset.set, t); if (t.matches('[data-import]') && t.files[0]) ctl.load(t.files[0]); });
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const t = e.target, box = t.matches('input[name=n]') && /^[A-Zhm?]$/.test(e.key), typing = !box && t.matches('input[type=text], input[type=password], select');
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const t = e.target, box = t.matches('input[name=n]') && (/^[A-Z?]$/.test(e.key) || (!t.value && /^[hm]$/.test(e.key))), typing = !box && t.matches('input[type=text], input[type=password], select');
     if (box) e.preventDefault(); // capitals, h, m and ? are never part of an answer
     if (e.key === '?' && !typing) { e.preventDefault(); return help(); } if ($('#help').open) return;
     if (!typing && e.shiftKey && KEYS[e.key.toUpperCase()] && /^[a-z]$/i.test(e.key)) { e.preventDefault(); return go(KEYS[e.key.toUpperCase()]); }

@@ -6,8 +6,8 @@
     for (const kind in Ch.sets) for (const key in Ch.sets[kind]) {
       const c = Ch.sets[kind][key], seen = {};
       for (const [t, l] of [[c.raise, 'raise'], [c.call, 'call'], ...Object.entries(c.mix || {}).map(([l, t]) => [t, l])]) for (const h of E.classesIn(t || '')) { assert(!seen[h], `${kind} ${key}: ${h} is both ${seen[h]} and ${l}`); seen[h] = l; }
-      for (const m of Object.keys(c.mix || {})) assert(['raise/fold', 'raise/call', 'call/fold'].includes(m), 'mix label ' + m);
-      for (const h of E.CLASSES) { const a = Ch.actions(kind, key, h); assert(a.length === 1 || a.length === 2); eq(a.join('/'), seen[h] || 'fold', key + ' ' + h); }
+      for (const m of Object.keys(c.mix || {})) assert(['raise/fold', 'raise/call', 'call/fold', 'raise/call/fold'].includes(m), 'mix label ' + m);
+      for (const h of E.CLASSES) { const a = Ch.actions(kind, key, h); assert(a.length >= 1 && a.length <= 3); eq(a.join('/'), seen[h] || 'fold', key + ' ' + h); }
     }
   });
   group('Charts: later seats never open tighter, UTG to BTN', () => {
@@ -56,7 +56,7 @@
       const g = G[i % 5], s = Z.make(g, r), q = Z.build(JSON.parse(JSON.stringify(s))), an = q.analysis, text = [...q.facts, ...q.advice, ...q.assume, q.hint].join(' ');
       assert(!/NaN|undefined|Infinity|null|GTO|solver-approved/.test(text), text); eq(JSON.stringify(Z.build(s)), JSON.stringify(q), 'same spot, same answer');
       const word = { raise: an.call ? 'Raising' : 'Betting', call: 'Calling', fold: 'Folding', check: 'Checking' }[an.best]; assert(text.includes(word + ' comes out best'), text); eq(an.status === 'clear', an.accept.length === 1); eq(an.status === 'clear', text.includes('stays best'), text);
-      const top = Math.max(...an.options.map(o => o.ev)); for (const o of an.options) { const v = A.grade(an, o); if (o.ev === top) assert(v.ok !== false, 'the best option can never be a mistake'); eq(v.ok === false, !an.accept.includes(o.type)); near(v.cost, top - o.ev, 1e-9); assert(o.lo <= o.ev + 1e-9 && o.hi >= o.ev - 1e-9); }
+      const top = Math.max(...an.options.map(o => o.ev)); for (const o of an.options) { const v = A.grade(an, o); if (o.ev === top) assert(v.ok !== false, 'the best option can never be a mistake'); eq(v.ok === false, !an.accept.includes(o.type) || !!o.bad); near(v.cost, top - o.ev, 1e-9); assert(o.lo <= o.ev + 1e-9 && o.hi >= o.ev - 1e-9); }
       if (an.call) { near(an.need, an.call / (an.call + parseFloat(/to win ([\d.]+)bb/.exec(text)[1]) * 2), 1e-3); assert(text.includes(Z.pct(an.need))); }
       if (an.exact && i % 2 === 0) { const tr = A.track(s.h), o = A.options(tr.g), x = A.model(s.h, tr, o), y = A.model(s.h, tr, o, 20000, true); near(y.eq, x.eq, y.err * 2 + 0.004, 'equity'); o.forEach((_, k) => near(y.ev[k][0], x.ev[k][0], y.errs[k] * 2 + 0.03 * an.pot, g + ' EV of ' + o[k].label)); }
     }
@@ -72,15 +72,15 @@
     a = an('9h8h', [], { hero: 3 }); eq([a.status, A.grade(a, F).ok, A.grade(a, R(5)).ok, A.grade(a, L).ok], ['mixed', null, null, false]);
     a = an('AhAd', [R(5), F, F], { hero: 0 }); eq([a.topic, a.best, A.grade(a, R(15)).ok, A.grade(a, F).ok], ['vsraise', 'raise', true, false]); eq(a.ranges.map(x => x.pos), ['UTG'], 'only the raiser has shown interest');
     a = an('AhAd', [R(5), R(15), F, F, F, F], { hero: 3 }); eq([a.topic, a.chart.key, a.best], ['vs3bet', 'UTG_oop', 'raise']);
-    a = an('KhTd', [L], { hero: 4 }); eq(a.status, 'opinion'); // a limper: outside the charts
+    a = an('KhTd', [L], { hero: 4 }); assert(a.chart && !a.chart.exact && a.accept.includes('raise')); // a limper: outside the charts
     a = an('AhAd', [F, F, F, F], { hero: 1 }); eq([a.best, A.grade(a, L).ok, A.grade(a, F).ok], ['raise', null, false], 'small blind limp is not marked wrong');
   });
   group('Review fixes: preflop grading outside the exact charts', () => {
     const A = PA.coach, st = ['balanced', 'tight', 'tight', 'passive', 'tight', 'tight'], an = (h, acts, x, o) => A.analyze(mk(h, '8sJd9d5c4s', acts, st, o), x), g = (a, y) => A.grade(a, y).ok;
     let a = an('Qh2h', [L, F, F]); assert(g(a, F) !== false, 'chart says raise or fold with Q2s'); a = an('Ah5h', [F, R(5), L]); assert(g(a, F) !== false); a = an('Kh9h', [F, F, R(10)]); assert(g(a, F) !== false); a = an('Ah3d', [L, L, L]); assert(g(a, F) !== false); a = an('AhAd', [L, F, F]); eq(g(a, F), false, 'folding aces is still wrong');
-    a = an('7h2d', [R(5), R(15), F, F, F], 200, { hero: 2 }); eq(g(a, R(200)), false); a = an('7h2d', [L, F, F, F, F], 200, { hero: 2 }); eq([g(a, R(200)), g(a, K)], [false, null]);
-    a = an('Kh2h', [F, F, F], 200); eq([g(a, R(200)), A.grade(a, R(200)).title], [null, 'Right idea, costly size']); a = an('Kh2h', [F, F, F], 5); eq(g(a, R(5)), true);
-    a = A.analyze(mk('KhJh', '8sJd9d5c4s', [R(5), L, R(20), F, F, F], ['tight', 'tight', 'tight', 'balanced', 'tight', 'tight'], { hero: 3 })); eq([a.chart.exact, a.status], [false, 'opinion'], 'a caller in between is outside the chart'); assert(g(a, L) !== false);
+    a = an('7h2d', [R(5), R(15), F, F, F], 200, { hero: 2 }); eq(g(a, R(200)), false); a = an('7h2d', [L, F, F, F, F], 200, { hero: 2 }); eq([g(a, R(200)), g(a, K)], [false, true]);
+    a = an('Kh2h', [F, F, F], 14); eq([g(a, R(14)), A.grade(a, R(14)).title], [null, 'Right idea, costly size']); a = an('Kh2h', [F, F, F], 200); eq([g(a, R(200)), A.grade(a, R(200)).title], [false, 'Right idea, far too big']); a = an('Kh2h', [F, F, F], 5); eq(g(a, R(5)), true);
+    a = A.analyze(mk('KhJh', '8sJd9d5c4s', [R(5), L, R(20), F, F, F], ['tight', 'tight', 'tight', 'balanced', 'tight', 'tight'], { hero: 3 })); eq(a.chart.exact, false, 'a caller in between is outside the chart'); assert(a.eq < a.need && g(a, L) === false && g(a, F) !== false, 'KJs is far behind a tight 3-bet');
   });
   group('Review fixes: wild jams, bluffs, hints, hand labels, prompts', () => {
     const A = PA.coach, st = ['balanced', 'balanced', 'passive', 'tight', 'tight', 'tight'], flop = [F, F, F, L, L, K, K, K];

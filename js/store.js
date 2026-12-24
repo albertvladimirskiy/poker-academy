@@ -16,7 +16,7 @@ PA.def('store', function (PA) {
   }
   function clean(o) {
     if (!o || typeof o !== 'object' || o.v !== 1) throw new Error('This is not a Poker Academy progress file.');
-    const s = blank(); s.gen = Math.max(0, num(o.gen));
+    const s = blank(); s.gen = Number.isSafeInteger(o.gen) && o.gen > 0 && o.gen < 1e14 ? o.gen : 0;
     for (const [k, t] of Object.entries(o.gone && typeof o.gone === 'object' ? o.gone : {}).slice(-2000)) if (k.length < 4000 && k[0] === '{') s.gone[k] = num(t);
     for (const l of PA.lessons ? PA.lessons.list : []) { const x = o.lessons && o.lessons[l.id]; if (x) s.lessons[l.id] = { passed: x.passed === true, best: Math.min(1, Math.max(0, num(x.best))), tries: num(x.tries) }; }
     const topics = PA.quiz ? PA.quiz.TOPICS : {};
@@ -47,6 +47,7 @@ PA.def('store', function (PA) {
     if (x.box >= 4) { delete S.srs[k]; S.gone[k] = now; } else { x.box++; x.due = now + STEPS[x.box]; }
     save();
   }
+  const drop = spec => { delete S.srs[JSON.stringify(spec)]; save(); }; // a review that can no longer be built
   const due = (now = Date.now()) => Object.values(S.srs).filter(x => x.due <= now).sort((a, b) => a.due - b.due);
 
   // ---------- merging two devices ----------
@@ -72,7 +73,7 @@ PA.def('store', function (PA) {
     const o = clean(JSON.parse(text)), before = syncText(); if (join) S.gen = o.gen = Math.max(S.gen, o.gen);
     S = { ...mix(S, o), settings: S.settings }; if (syncText() === before) return false; save(true); return true;
   }
-  return { KEY, persistent: has, syncText, merge, set onSave(f) { onSave = f; }, get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, due, STEPS,
+  return { KEY, persistent: has, syncText, merge, set onSave(f) { onSave = f; }, get state() { return S; }, get saving() { return ok; }, load, save, record, miss, reviewed, drop, due, STEPS,
     exportText: () => JSON.stringify(S), // `replace` = the device is syncing, so this must win over the shared copy.
     importText(t, replace) { const o = clean(JSON.parse(t)); if (replace) o.gen = Math.max(Date.now(), S.gen + 1); S = o; save(); }, reset(replace) { const gen = replace ? Math.max(Date.now(), S.gen + 1) : 0; S = blank(); S.gen = gen; save(); } };
 });
