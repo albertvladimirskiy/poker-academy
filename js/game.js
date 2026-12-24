@@ -95,7 +95,8 @@ PA.def('game', function (PA) {
       this.done = true; this.toAct = -1; this.result = { ...r, showdown: show, score, net: this.stacks.map((s, i) => s - this.start[i]) };
     }
   }
-  const pack = h => ({ stacks: h.stacks.map(Number), button: h.button, deck: h.deck.map(Number), styles: h.styles.map(String), hero: h.hero, actions: h.actions.map(a => a.type === 'raise' ? { type: 'raise', to: a.to } : { type: String(a.type) }) });
+  // real = a hand you entered yourself (other players' cards are fillers); stop = how many actions really happened.
+  const pack = h => ({ ...(h.real ? { real: 1 } : {}), ...(h.real && Number.isInteger(h.stop) ? { stop: h.stop } : {}), stacks: h.stacks.map(Number), button: h.button, deck: h.deck.map(Number), styles: h.styles.map(String), hero: h.hero, actions: h.actions.map(a => a.type === 'raise' ? { type: 'raise', to: a.to } : { type: String(a.type) }) });
   // Rebuild a saved hand up to `upto` actions.
   function replay(h, upto = Infinity) {
     if (!Array.isArray(h.styles) || h.styles.length !== h.stacks.length || !h.styles.every((s, i) => i === h.hero || (PA.bots && Object.hasOwn(PA.bots.STYLES, s))) || !Number.isInteger(h.hero) || !(h.hero >= 0 && h.hero < h.stacks.length)) throw new Error('Bad hand');

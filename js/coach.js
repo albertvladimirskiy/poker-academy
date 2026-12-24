@@ -196,7 +196,7 @@ PA.def('coach', function (PA) {
     if (opening && L.canRaise) { const to = opts.find(o => o.type === 'raise'), risk = to.add; facts.push(`Raising to ${bb(to.to)} risks ${bb(risk)} to win ${bb(pot)}. If you never won after a call, everyone would have to fold ${pct(O.bluffNeed(pot, risk))} of the time.`); }
     if (inPot.length && !opening) facts.push(`Your equity against ${inPot.length > 1 ? `these ${inPot.length} assumed ranges` : 'the assumed range'}: ${eqText} (${how}).`);
     const made = g.street ? E.classify(g.hole[hero][0], g.hole[hero][1], g.board) : null;
-    const base = { cls: E.classOf(...g.hole[hero]), tier: made ? made.tier : -1, draw: made ? made.draw : 0, raises: g.raises, level: g.level, limpers: mem.limpers, styles: foes.map(j => saved.styles[j]), initiative: mem.last === hero, street: g.street, pos: g.pos(hero), pot, call: L.call, need, eq: m.eq, eqErr: m.err, exact: m.exact, closing, ranges, foes: foes.length, facts, advice, assume };
+    const base = { easy: !!chart && (chart.kind && chart.exact ? !Z.edge(chart.kind, chart.key, chart.cls) : false), basis: chart ? 'opinion' : closing && L.call ? 'range' : 'model', cls: E.classOf(...g.hole[hero]), tier: made ? made.tier : -1, draw: made ? made.draw : 0, raises: g.raises, level: g.level, limpers: mem.limpers, styles: foes.map(j => saved.styles[j]), initiative: mem.last === hero, street: g.street, pos: g.pos(hero), pot, call: L.call, need, eq: m.eq, eqErr: m.err, exact: m.exact, closing, ranges, foes: foes.length, facts, advice, assume };
 
     if (chart) {
       const A = chart.acts, legal = opts.map(o => o.type).filter((t, i, a) => a.indexOf(t) === i), inSet = t => E.classesIn(t).has(chart.cls), pos = g.pos(hero);
@@ -275,7 +275,7 @@ PA.def('coach', function (PA) {
     const plays = g.street === 3 && made.score === E.evaluate(g.board), pairLike = made && E.category(made.score) <= 2 && made.tier >= 1 && made.tier <= 4;
     const hand = g.street ? `You have ${E.describeA(made.score)}${plays ? ', all of it on the board' : pairLike ? ` (${E.TIER[made.tier]})` : ''}${made.draw ? `, with a ${E.DRAW[made.draw]}` : ''}.` : '';
     return { ...base, kind: 'model', topic, hand, bluffy, status, best: bestRow.type, accept: types, options: rows, tol, evErr: Math.max(...m.errs), flips,
-      hint: `${hand} ${L.call ? `You need ${pct(need)} to call. Which hands in their range do you beat?` : 'Would worse hands call a bet? Would better hands fold?'} ${foes.length > 1 ? 'You must get past several players.' : cap(ranges[0].about)}`.trim() };
+      hint: `${hand} ${L.call ? `You need ${pct(need)} to call. ${tier >= 3 ? 'Is this bet more likely to come from a worse hand or a better one?' : base.draw ? 'Count your outs and compare.' : 'Which hands that would bet like this do you beat?'}` : tier >= 3 ? 'Name three worse hands that would call a bet.' : tier ? 'If you bet, who calls: worse hands or better ones?' : base.draw ? 'A bet can win now, or later when you hit.' : 'You rarely win at showdown. How often would they fold?'} ${foes.length > 1 ? `You are up against ${foes.length} players, and every one of them can have something.` : `${ranges[0].pos} is ${ranges[0].styleName.toLowerCase()}. ${cap(ranges[0].about)}`}`.trim() };
   }
 
   // Judge an action with the same object that produced the explanation.
@@ -291,7 +291,7 @@ PA.def('coach', function (PA) {
     else if (an.status === 'clear' && (an.accept.length === 1 || row.type === an.best)) { ok = true; title = 'Good decision'; }
     else { ok = null; title = 'Reasonable: this one is close'; }
     const kind = t => t === 'raise' && !an.call ? 'bet' : t;
-    return { ok, title, cost, chosen: row.label, err: ok === false && row.type !== an.best ? `${kind(row.type)}>${kind(an.best)}` : null };
+    return { ok, title, cost, type: row.type, row, chosen: row.label, err: ok === false && row.type !== an.best ? `${kind(row.type)}>${kind(an.best)}` : null };
   }
 
   // ---------- drill spots: real situations taken from simulated hands ----------
@@ -299,14 +299,14 @@ PA.def('coach', function (PA) {
     for (let t = 0; t < maxTries; t++) {
       const styles = Array.from({ length: 6 }, () => Z.pick(B.TABLE, r)), hero = Math.floor(r() * 6); styles[hero] = 'balanced';
       const cfg = { stacks: Array(6).fill(200), button: Math.floor(r() * 6), deck: E.shuffle(E.deck(), r).slice(0, 17) }; let hit = false;
-      const { h } = B.play(cfg, styles, r, (g, i, mem) => hit = i === hero && g.street > 0 && want(g, i, mem, g.alive().length - 1, E.classify(g.hole[i][0], g.hole[i][1], g.board), r));
+      const { h } = B.play(cfg, styles, r, (g, i, mem) => hit = i === hero && want(g, i, mem, g.alive().length - 1, E.classify(g.hole[i][0], g.hole[i][1], g.board), r));
       if (hit) return { h: PA.game.pack({ ...cfg, styles, hero, actions: h.actions }) };
     }
     throw new Error('No spot found');
   }
   function buildSpot(s) {
     const h = PA.game.pack(s.h); PA.game.replay(h); const an = analyze(h), g = advance(h);
-    return { type: 'choice', prompt: `You are ${an.pos}. The pot is ${bb(an.pot)}${an.call ? ` and it costs ${bb(an.call)} to call` : g.alive().some(j => j !== h.hero && g.acted[j] !== null) ? ' and it is checked to you' : ' and you are first to act'}. What do you do?`, spot: h, analysis: an,
+    return { type: 'choice', prompt: g.street === 0 ? `You are ${an.pos}. ${an.limpers} player${an.limpers > 1 ? 's' : ''} limped in for 1bb. What do you do?` : `You are ${an.pos}. The pot is ${bb(an.pot)}${an.call ? ` and it costs ${bb(an.call)} to call` : g.alive().some(j => j !== h.hero && g.acted[j] !== null) ? ' and it is checked to you' : ' and you are first to act'}. What do you do?`, spot: h, analysis: an,
       choices: an.options.map(o => ({ id: o.id, label: o.label })), accept: an.options.filter(o => o.ok).map(o => o.id), status: an.status, hint: an.hint, facts: an.facts, advice: an.advice, assume: an.assume, board: g.board };
   }
   const checkedTo = (g, i) => g.level === 0 && g.alive().every(j => j === i || g.acted[j] !== null);
@@ -316,7 +316,11 @@ PA.def('coach', function (PA) {
   spot('cbet', 'cbet', 'C-bet or check', (g, i, m, n) => g.street === 1 && n === 1 && m.last === i && checkedTo(g, i));
   spot('value', 'value', 'Value bet or check', (g, i, m, n, t) => g.street === 3 && n === 1 && checkedTo(g, i) && t.tier >= 2);
   spot('bluff', 'bluff', 'Bluff or give up', (g, i, m, n, t) => g.street >= 2 && n === 1 && checkedTo(g, i) && t.tier <= 1);
-  spot('multiway', 'multiway', 'Multiway decision', (g, i, m, n, t, r) => n >= 2 && (t.tier + t.draw > 0 || r() < 0.3));
+  spot('multiway', 'multiway', 'Multiway decision', (g, i, m, n, t, r) => g.street > 0 && n >= 2 && (t.tier + t.draw > 0 || r() < 0.3));
+
+  spot('catch', 'catch', 'Bluff-catch or fold', (g, i, m, n, t) => g.street >= 2 && n === 1 && g.level > 0 && t.tier >= 1 && t.tier <= 5);
+  spot('turn', 'turn', 'Turn: bet again or stop', (g, i, m, n) => g.street === 2 && n === 1 && m.last === i && checkedTo(g, i));
+  spot('limp', 'limp', 'Someone limped', (g, i, m) => g.street === 0 && !g.raises && m.limpers > 0 && g.pos(i) !== 'BB' && Z.playable(g.hole[i]));
 
   // ---------- leak report ----------
   const SAY = { 'fold>call': 'You fold hands that should call.', 'fold>raise': 'You fold hands that should raise.', 'call>fold': 'You call when folding is better.', 'call>raise': 'You call when raising is better.', 'raise>fold': 'You raise hands that should fold.', 'raise>call': 'You raise when calling is better.', 'check>bet': 'You check when betting is better.', 'bet>check': 'You bet when checking is better.', 'check>raise': 'You check when raising is better.', 'raise>check': 'You raise when checking is better.' };

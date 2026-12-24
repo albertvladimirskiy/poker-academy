@@ -2,7 +2,7 @@
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), os = require('os');
 const js = f => path.join(__dirname, '..', 'js', f);
-for (const f of ['engine.js', 'charts.js', 'game.js', 'bots.js', 'drills.js', 'coach.js', 'lessons.js', 'store.js', 'sync.js']) if (fs.existsSync(js(f))) require(js(f));
+for (const f of ['engine.js', 'charts.js', 'game.js', 'bots.js', 'drills.js', 'coach.js', 'lessons.js', 'hands.js', 'train.js', 'store.js', 'sync.js']) if (fs.existsSync(js(f))) require(js(f));
 require('./suite.js');
 for (const f of ['engine', 'game', 'learn', 'train']) if (fs.existsSync(path.join(__dirname, f + '.test.js'))) require(`./${f}.test.js`);
 const T = globalThis.PATests, SPLIT = /133,784,560|100,000|random pairs|\[split\]/;

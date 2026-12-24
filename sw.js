@@ -1,6 +1,6 @@
 // Offline support for the hosted version. Always tries the network first, so updates arrive at once.
 // Only this app's own files are cached; GitHub sync calls are never touched.
-const CACHE = 'poker-academy', FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/180.png', 'icons/512.png', ...['engine', 'charts', 'store', 'drills', 'lessons', 'game', 'bots', 'coach', 'sync', 'app'].map(f => `js/${f}.js`)];
+const CACHE = 'poker-academy', FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/180.png', 'icons/512.png', ...['engine', 'charts', 'store', 'drills', 'lessons', 'game', 'bots', 'coach', 'hands', 'train', 'sync', 'app'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
